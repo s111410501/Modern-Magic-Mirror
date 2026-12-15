@@ -1,0 +1,12 @@
+{
+  "name": "smart-magic-mirror",
+  "version": "1.0.0",
+  "description": "AI Smart Magic Mirror Web Application (e-Family / e-Company Hub)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
