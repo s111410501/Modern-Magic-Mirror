@@ -132,6 +132,12 @@ export function runClientSmartAssistant(prompt, context = {}) {
     const rainNote = weather.includes('雨') ? '；另外有降雨機率，建議隨身帶把摺疊傘' : '';
     return { reply: `目前天氣：${weather}。建議穿${outfit}${rainNote}！`, actions };
   }
+  if (text.includes('新聞') || lower.includes('news')) {
+    const cat = text.includes('國際') || lower.includes('world') ? 'world' : text.includes('科技') ? 'tech' : 'domestic';
+    actions.push({ type: 'open_news', category: cat });
+    const label = cat === 'world' ? '國際新聞' : cat === 'tech' ? '科技新知' : '國內新聞';
+    return { reply: `已為您打開「${label}」看板，點擊任意標題即可直接跳轉到新聞網站閱讀！`, actions };
+  }
   if (text.includes('天氣')) {
     actions.push({ type: 'open_window', windowId: 'win-weather' });
     const weather = context.weather || '台北 23°C 多雲時晴';

@@ -167,6 +167,40 @@
       </div>
     </section>
 
+    <!-- WINDOW 1B: Domestic & International Live News -->
+    <section id="win-news" class="desktop-window hidden" data-pos="right" style="width: min(420px, 92vw); max-height: 76vh;">
+      <header class="window-header">
+        <span class="window-title">📰 國內／國際即時新聞</span>
+        <div class="win-header-right">
+          <button id="btn-news-refresh" class="mini-btn" title="重新整理最新新聞">↻ 更新</button>
+          <button class="win-close-btn" data-close-window="win-news" title="關閉視窗">✕</button>
+        </div>
+      </header>
+      <div class="window-body news-window-body">
+        <div class="news-tabs" id="news-tabs">
+          <button type="button" class="news-tab active" data-news-cat="domestic">🇹🇼 國內新聞</button>
+          <button type="button" class="news-tab" data-news-cat="world">🌍 國際新聞</button>
+          <button type="button" class="news-tab" data-news-cat="tech">💻 科技新知</button>
+        </div>
+
+        <div id="news-status-hint" class="news-status-hint">點擊任意新聞標題，即可在新分頁跳轉至原新聞網站閱讀 ↗</div>
+
+        <div id="news-list" class="news-list">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="news-portals">
+          <span class="muted">快速直達：</span>
+          <a class="portal-link" href="https://www.cna.com.tw/" target="_blank" rel="noopener noreferrer">中央社 ↗</a>
+          <a class="portal-link" href="https://news.pts.org.tw/" target="_blank" rel="noopener noreferrer">公視新聞 ↗</a>
+          <a class="portal-link" href="https://udn.com/news/index" target="_blank" rel="noopener noreferrer">聯合報 ↗</a>
+          <a class="portal-link" href="https://www.bbc.com/zhongwen/trad" target="_blank" rel="noopener noreferrer">BBC中文 ↗</a>
+          <a class="portal-link" href="https://edition.cnn.com/world" target="_blank" rel="noopener noreferrer">CNN ↗</a>
+          <a class="portal-link" href="https://www.reuters.com/world/" target="_blank" rel="noopener noreferrer">Reuters ↗</a>
+        </div>
+      </div>
+    </section>
+
     <!-- WINDOW 2: AR & Image Processing Filters -->
     <section id="win-ar" class="desktop-window hidden" data-pos="left" style="width: 268px; max-height: 70vh;">
       <header class="window-header">
@@ -490,6 +524,11 @@
       <button class="dock-item" data-toggle-window="win-schedule" title="開啟／關閉 手動行程表">
         <span class="dock-icon">📅</span>
         <span class="dock-label">行程</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-news" title="開啟／關閉 國內與國際即時新聞">
+        <span class="dock-icon">📰</span>
+        <span class="dock-label">新聞</span>
         <span class="dock-dot"></span>
       </button>
       <button class="dock-item" data-toggle-window="win-voice" title="開啟／關閉 智慧魔鏡 AI 語音助理">

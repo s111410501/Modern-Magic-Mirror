@@ -255,6 +255,7 @@ function openWindow(winId) {
   if (winId === 'win-face') renderFaceProfiles();
   if (winId === 'win-settings') applyConfigToUI();
   if (winId === 'win-weather') fetchDetailedWeather(selectedCity);
+  if (winId === 'win-news') loadNewsCategory(currentNewsCategory);
 }
 
 function closeWindow(winId) {
@@ -768,6 +769,10 @@ async function executeMirrorActions(actions = []) {
       if (act.command === 'pause') mediaPlayer.pause();
       if (act.command === 'next') mediaPlayer.next();
       syncMediaDockIndicator();
+    } else if (act.type === 'open_news') {
+      currentNewsCategory = act.category || 'domestic';
+      updateNewsTabUI();
+      openWindow('win-news');
     } else if (act.type === 'open_window' && act.windowId) {
       openWindow(act.windowId);
     } else if (act.type === 'take_snapshot') {
@@ -1298,3 +1303,181 @@ applyConfigToUI();
 renderFaceProfiles();
 loadServerState();
 syncDockStates();
+
+// ===== 14. Domestic & International Live News Module =====
+const CLIENT_NEWS_FEEDS = {
+  domestic: 'https://news.google.com/rss?hl=zh-TW&gl=TW&ceid=TW:zh-Hant',
+  world: 'https://news.google.com/rss/headlines/section/topic/WORLD?hl=zh-TW&gl=TW&ceid=TW:zh-Hant',
+  tech: 'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=zh-TW&gl=TW&ceid=TW:zh-Hant',
+};
+
+const FALLBACK_NEWS_PORTALS = {
+  domestic: [
+    { title: '前往 中央社 CNA 查看台灣最新即時國內新聞', source: '中央社 CNA', link: 'https://www.cna.com.tw/list/aall.aspx', pubDate: '即時更新' },
+    { title: '前往 公視新聞網 PTS 查看今日焦點與深度報導', source: '公視新聞', link: 'https://news.pts.org.tw/dailynews', pubDate: '即時更新' },
+    { title: '前往 聯合新聞網 UDN 查看台灣即時要聞', source: '聯合新聞網', link: 'https://udn.com/news/breaknews/1', pubDate: '即時更新' },
+    { title: '前往 自由時報電子報 查看最新國內頭條', source: '自由時報', link: 'https://news.ltn.com.tw/list/breakingnews', pubDate: '即時更新' },
+    { title: '前往 ETtoday 新聞雲 查看焦點快訊', source: 'ETtoday', link: 'https://www.ettoday.net/news/news-list.htm', pubDate: '即時更新' },
+  ],
+  world: [
+    { title: '前往 BBC News 中文 查看全球最新國際頭條', source: 'BBC 中文', link: 'https://www.bbc.com/zhongwen/trad/world', pubDate: '即時更新' },
+    { title: '前往 中央社 CNA 國際專區 查看世界大事', source: '中央社國際', link: 'https://www.cna.com.tw/list/aopl.aspx', pubDate: '即時更新' },
+    { title: '前往 CNN World 查看全球即時英文頭條', source: 'CNN World', link: 'https://edition.cnn.com/world', pubDate: '即時更新' },
+    { title: '前往 Reuters World 查看國際財經與政治快訊', source: 'Reuters', link: 'https://www.reuters.com/world/', pubDate: '即時更新' },
+    { title: '前往 NHK World 查看亞洲與日本國際新聞', source: 'NHK World', link: 'https://www3.nhk.or.jp/nhkworld/zt/news/', pubDate: '即時更新' },
+  ],
+  tech: [
+    { title: '前往 科技新報 TechNews 查看 AI 與科技產業動態', source: '科技新報', link: 'https://technews.tw/', pubDate: '即時更新' },
+    { title: '前往 iThome 查看軟體開發與資安最新快訊', source: 'iThome', link: 'https://www.ithome.com.tw/news', pubDate: '即時更新' },
+    { title: '前往 TechCrunch 查看全球新創與 AI 科技新聞', source: 'TechCrunch', link: 'https://techcrunch.com/', pubDate: '即時更新' },
+    { title: '前往 The Verge 查看最新消費科技與硬體評測', source: 'The Verge', link: 'https://www.theverge.com/', pubDate: '即時更新' },
+  ],
+};
+
+let currentNewsCategory = 'domestic';
+const newsCache = {};
+
+function updateNewsTabUI() {
+  document.querySelectorAll('#news-tabs .news-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.newsCat === currentNewsCategory);
+  });
+}
+
+function formatNewsTime(pubDateStr) {
+  if (!pubDateStr || pubDateStr === '即時更新') return '即時更新';
+  const dt = new Date(pubDateStr);
+  if (Number.isNaN(dt.getTime())) return pubDateStr;
+  const diffMin = Math.floor((Date.now() - dt.getTime()) / 60000);
+  if (diffMin >= 0 && diffMin < 60) return `${Math.max(1, diffMin)} 分鐘前`;
+  if (diffMin >= 60 && diffMin < 1440) return `${Math.floor(diffMin / 60)} 小時前`;
+  return dt.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderNewsItems(items, statusNote) {
+  const listEl = document.getElementById('news-list');
+  const hintEl = document.getElementById('news-status-hint');
+  if (!listEl) return;
+  if (hintEl && statusNote) hintEl.textContent = statusNote;
+
+  listEl.innerHTML = '';
+  for (const item of items) {
+    const a = document.createElement('a');
+    a.className = 'news-card';
+    a.href = item.link;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.innerHTML = `
+      <div class="news-card-title">${escapeHtml(item.title)}</div>
+      <div class="news-card-meta">
+        <span class="news-source-tag">${escapeHtml(item.source || '即時新聞')}</span>
+        <span>${escapeHtml(formatNewsTime(item.pubDate))}</span>
+        <span class="news-jump-hint">前往閱讀 ↗</span>
+      </div>
+    `;
+    listEl.appendChild(a);
+  }
+}
+
+function parseBrowserXmlRss(xmlText, limit = 12) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, 'text/xml');
+  const nodes = Array.from(doc.querySelectorAll('item')).slice(0, limit);
+  const items = [];
+  for (const node of nodes) {
+    let title = (node.querySelector('title')?.textContent || '').trim();
+    const link = (node.querySelector('link')?.textContent || '').trim();
+    const pubDate = (node.querySelector('pubDate')?.textContent || '').trim();
+    let source = (node.querySelector('source')?.textContent || '').trim();
+    if (!source && title.includes(' - ')) {
+      const idx = title.lastIndexOf(' - ');
+      source = title.slice(idx + 3).trim();
+      title = title.slice(0, idx).trim();
+    } else if (source && title.endsWith(` - ${source}`)) {
+      title = title.slice(0, -(` - ${source}`.length)).trim();
+    }
+    if (title && link) items.push({ title, link, source: source || '即時新聞', pubDate });
+  }
+  return items;
+}
+
+async function fetchLiveNewsForCategory(category) {
+  // 1. Try local Node backend (/api/news) first
+  try {
+    const resp = await fetch(`/api/news?category=${encodeURIComponent(category)}`);
+    if (resp.ok && (resp.headers.get('content-type') || '').includes('application/json')) {
+      const data = await resp.json();
+      if (data.ok && Array.isArray(data.items) && data.items.length > 0) {
+        return data.items;
+      }
+    }
+  } catch (_) {}
+
+  const feedUrl = CLIENT_NEWS_FEEDS[category] || CLIENT_NEWS_FEEDS.domestic;
+
+  // 2. Static HTTPS mode (Vercel / GitHub Pages): use CORS-enabled RSS2JSON
+  try {
+    const resp = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(feedUrl)}`);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.status === 'ok' && Array.isArray(data.items) && data.items.length > 0) {
+        return data.items.slice(0, 12).map((it) => {
+          let title = (it.title || '').trim();
+          let source = (it.author || '').trim();
+          if (!source && title.includes(' - ')) {
+            const idx = title.lastIndexOf(' - ');
+            source = title.slice(idx + 3).trim();
+            title = title.slice(0, idx).trim();
+          }
+          return { title, link: it.link, source: source || '即時新聞', pubDate: it.pubDate };
+        });
+      }
+    }
+  } catch (_) {}
+
+  // 3. Secondary CORS proxy fallback (AllOrigins)
+  try {
+    const resp = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(feedUrl)}`);
+    if (resp.ok) {
+      const xml = await resp.text();
+      const parsed = parseBrowserXmlRss(xml, 12);
+      if (parsed.length > 0) return parsed;
+    }
+  } catch (_) {}
+
+  return null;
+}
+
+async function loadNewsCategory(category = 'domestic', forceRefresh = false) {
+  currentNewsCategory = category;
+  updateNewsTabUI();
+
+  const listEl = document.getElementById('news-list');
+  const cached = newsCache[category];
+  if (!forceRefresh && cached && Date.now() - cached.time < 5 * 60 * 1000) {
+    renderNewsItems(cached.items, '點擊任意新聞標題，即可在新分頁跳轉至原新聞網站閱讀 ↗');
+    return;
+  }
+
+  if (listEl) {
+    listEl.innerHTML = '<div class="muted" style="padding:18px 6px;text-align:center;">📰 正在載入最新即時新聞...</div>';
+  }
+
+  const liveItems = await fetchLiveNewsForCategory(category);
+  if (liveItems && liveItems.length > 0) {
+    newsCache[category] = { items: liveItems, time: Date.now() };
+    renderNewsItems(liveItems, `已載入 ${liveItems.length} 則最新即時新聞 ・ 點擊標題直接跳轉原網站 ↗`);
+  } else {
+    const fallback = FALLBACK_NEWS_PORTALS[category] || FALLBACK_NEWS_PORTALS.domestic;
+    renderNewsItems(fallback, '目前顯示各大媒體快速入口 ・ 點擊即可直接前往該新聞網站 ↗');
+  }
+}
+
+document.getElementById('news-tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.news-tab');
+  if (!btn) return;
+  loadNewsCategory(btn.dataset.newsCat);
+});
+
+document.getElementById('btn-news-refresh').addEventListener('click', () => {
+  loadNewsCategory(currentNewsCategory, true);
+});

@@ -215,6 +215,12 @@ function parseMirrorIntentsAndFallback(prompt, context = {}) {
     actions.push({ type: 'take_snapshot' });
     return { reply: '喀嚓！已拍下目前魔鏡畫面。', actions };
   }
+  if (text.includes('新聞') || lower.includes('news')) {
+    const cat = text.includes('國際') || lower.includes('world') ? 'world' : text.includes('科技') ? 'tech' : 'domestic';
+    actions.push({ type: 'open_news', category: cat });
+    const label = cat === 'world' ? '國際新聞' : cat === 'tech' ? '科技新知' : '國內新聞';
+    return { reply: `已為您打開「${label}」看板，點擊任意標題即可直接跳轉到新聞網站閱讀！`, actions };
+  }
   if (text.includes('天氣')) {
     actions.push({ type: 'open_window', windowId: 'win-weather' });
     const weather = context.weather || '多雲時晴 23°C';
@@ -449,6 +455,51 @@ async function callExternalLLM({ provider, apiKey, model, prompt, systemPrompt }
   throw new Error(`不支援的模型供應商: ${provider}`);
 }
 
+// Fetch live RSS news server-side (avoids CORS on localhost)
+const NEWS_FEEDS = {
+  domestic: 'https://news.google.com/rss?hl=zh-TW&gl=TW&ceid=TW:zh-Hant',
+  world: 'https://news.google.com/rss/headlines/section/topic/WORLD?hl=zh-TW&gl=TW&ceid=TW:zh-Hant',
+  tech: 'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=zh-TW&gl=TW&ceid=TW:zh-Hant',
+};
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .trim();
+}
+
+function parseRssItems(xmlText, limit = 12) {
+  const items = [];
+  const itemMatches = xmlText.match(/<item>[\s\S]*?<\/item>/g) || [];
+  for (const block of itemMatches.slice(0, limit)) {
+    const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '';
+    const rawLink = (block.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '';
+    const rawDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
+    const rawSource = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || '';
+
+    let title = decodeXmlEntities(rawTitle);
+    let source = decodeXmlEntities(rawSource);
+    if (!source && title.includes(' - ')) {
+      const idx = title.lastIndexOf(' - ');
+      source = title.slice(idx + 3).trim();
+      title = title.slice(0, idx).trim();
+    } else if (source && title.endsWith(` - ${source}`)) {
+      title = title.slice(0, -(` - ${source}`.length)).trim();
+    }
+
+    const link = decodeXmlEntities(rawLink);
+    if (title && link) {
+      items.push({ title, link, source: source || '即時新聞', pubDate: decodeXmlEntities(rawDate) });
+    }
+  }
+  return items;
+}
+
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, `http://${req.headers.host}`);
   const pathname = urlObj.pathname;
@@ -468,6 +519,22 @@ const server = http.createServer(async (req, res) => {
     sseClients.add(res);
     req.on('close', () => sseClients.delete(res));
     return;
+  }
+
+  if (req.method === 'GET' && pathname === '/api/news') {
+    const category = urlObj.searchParams.get('category') || 'domestic';
+    const feedUrl = NEWS_FEEDS[category] || NEWS_FEEDS.domestic;
+    try {
+      const resp = await fetch(feedUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 AURA-Magic-Mirror/1.0' },
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const xml = await resp.text();
+      const items = parseRssItems(xml, 12);
+      return sendJson(res, 200, { ok: true, category, items });
+    } catch (err) {
+      return sendJson(res, 200, { ok: false, category, error: err.message, items: [] });
+    }
   }
 
   if (req.method === 'GET' && pathname === '/api/state') {

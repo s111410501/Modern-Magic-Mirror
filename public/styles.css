@@ -1674,3 +1674,125 @@ body.mode-ecompany {
   background: linear-gradient(145deg, rgba(56, 226, 255, 0.1), rgba(167, 139, 250, 0.1));
   border: 1px solid rgba(56, 226, 255, 0.32);
 }
+
+/* ===== Domestic & International News Window ===== */
+.news-window-body {
+  gap: 9px;
+}
+
+.news-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.news-tab {
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.news-tab:hover {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 226, 255, 0.14);
+}
+
+.news-tab.active {
+  background: rgba(56, 226, 255, 0.24);
+  border-color: var(--accent-cyan);
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 226, 255, 0.2);
+}
+
+.news-status-hint {
+  font-size: 0.71rem;
+  color: #93c5fd;
+  padding: 0 2px;
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 160px;
+}
+
+.news-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  text-decoration: none;
+  color: #f1f5f9;
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.news-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-cyan);
+  background: rgba(56, 226, 255, 0.14);
+}
+
+.news-card-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.42;
+  color: #f8fafc;
+}
+
+.news-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.69rem;
+  color: var(--text-muted);
+}
+
+.news-source-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 226, 255, 0.16);
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.news-jump-hint {
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+.news-portals {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.portal-link {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dbeafe;
+  font-size: 0.7rem;
+  text-decoration: none;
+  transition: all 0.15s;
+}
+
+.portal-link:hover {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 226, 255, 0.2);
+  color: #fff;
+}
