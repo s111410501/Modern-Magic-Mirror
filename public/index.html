@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AURA Mirror OS — AI 智慧魔鏡桌面系統</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+</head>
+<body class="mode-efamily">
+  <!-- Full-Screen Live Webcam Mirror Wallpaper (Always Visible 100vw x 100vh) -->
+  <div id="mirror-stage" class="mirror-stage">
+    <video id="webcam-video" autoplay playsinline muted class="hidden-video"></video>
+    <canvas id="mirror-canvas" class="mirror-canvas"></canvas>
+    <div class="mirror-vignette"></div>
+    <div id="scan-line" class="scan-line"></div>
+  </div>
+
+  <!-- Minimal Ambient Desktop Overlay -->
+  <div class="desktop-ambient">
+    <div class="ambient-clock-card">
+      <div class="ambient-clock-hit" data-open-window="win-schedule" title="點擊開啟手動行程表">
+        <div class="ambient-time-row">
+          <span id="clock-time" class="clock-time">12:00</span>
+          <span id="clock-seconds" class="clock-seconds">:00</span>
+        </div>
+        <div id="clock-date" class="clock-date">2026年12月15日 星期二</div>
+      </div>
+      <button id="btn-ambient-weather" class="ambient-weather-btn" data-open-window="win-weather" title="點擊打開完整手機風格天氣 App">
+        <span id="weather-icon">⛅</span>
+        <span id="weather-temp">23°C</span>
+        <span id="weather-desc" class="muted">台北・多雲時晴</span>
+        <span class="weather-chevron">▾</span>
+      </button>
+    </div>
+
+    <!-- Subtle AI Reply Floating Toast (Top-Center, dismissible) -->
+    <div id="ai-toast-bar" class="ai-toast-bar">
+      <span id="ai-provider-badge" class="provider-badge">智慧魔鏡 AI</span>
+      <p id="ai-reply-text" class="ai-reply-text">魔鏡桌面已就緒！點左上角天氣可開天氣 App，點下方工作列自由開啟或關閉各項功能。</p>
+      <button id="btn-hide-ai-toast" class="close-x" title="隱藏提示列">✕</button>
+    </div>
+
+    <!-- Top-Right Quick Status Chip (Face ID + Vision Telemetry) -->
+    <div class="ambient-status-right">
+      <button id="btn-face-modal" class="identity-badge" data-open-window="win-face" title="點擊開啟 128維臉部辨識管理">
+        <span class="dot-live" id="face-status-dot"></span>
+        <span id="recognized-user">辨識中：主人</span>
+      </button>
+      <div id="vision-metrics" class="ambient-metric-pill">光照 --% ・ 氣色 --</div>
+    </div>
+  </div>
+
+  <!-- Center Alerts / Snapshot Toast -->
+  <div class="desktop-toasts">
+    <div id="camera-fallback-banner" class="fallback-banner hidden">
+      <span>🪞 目前為模擬鏡面模式（未偵測到鏡頭或未授權）</span>
+      <button id="btn-retry-camera" class="mini-btn">重新開啟鏡頭</button>
+    </div>
+    <div id="snapshot-toast" class="snapshot-toast hidden">
+      <img id="snapshot-thumb" alt="魔鏡快拍縮圖" />
+      <div class="snapshot-toast-info">
+        <div class="toast-title">📸 已擷取魔鏡畫面</div>
+        <div class="toast-actions">
+          <button id="btn-snap-to-studio" class="mini-btn">🎨 送去 AI 生圖</button>
+          <a id="btn-snap-download" class="mini-btn" download="magic-mirror-photo.png">💾 下載照片</a>
+        </div>
+      </div>
+      <button id="btn-close-toast" class="close-x">✕</button>
+    </div>
+  </div>
+
+  <!-- ===== FLOATING DRAGGABLE DESKTOP WINDOWS ===== -->
+  <div id="desktop-windows" class="desktop-windows">
+
+    <!-- WINDOW 1: Mobile-Style Weather App -->
+    <section id="win-weather" class="desktop-window hidden" data-pos="left" style="width: min(390px, 92vw); max-height: 78vh;">
+      <header class="window-header">
+        <span class="window-title">🌤️ 智慧天氣預報</span>
+        <div class="win-header-right">
+          <button id="btn-weather-refresh" class="mini-btn" title="重新整理目前城市天氣">↻ 更新</button>
+          <button class="win-close-btn" data-close-window="win-weather" title="關閉視窗">✕</button>
+        </div>
+      </header>
+      <div class="window-body weather-app-body">
+        <!-- Manual City Search Bar -->
+        <form id="weather-search-form" class="weather-search-row">
+          <input id="weather-city-input" type="text" class="form-input" placeholder="手動輸入城市（例：台北、台中、高雄、東京、首爾...）" autocomplete="off" />
+          <button type="submit" class="btn-primary">🔍 搜尋</button>
+        </form>
+        <div id="weather-search-results" class="weather-search-results hidden"></div>
+
+        <!-- Quick City Chips -->
+        <div id="weather-quick-cities" class="weather-city-chips">
+          <button type="button" class="city-chip" data-city="台北">台北</button>
+          <button type="button" class="city-chip" data-city="新北">新北</button>
+          <button type="button" class="city-chip" data-city="台中">台中</button>
+          <button type="button" class="city-chip" data-city="台南">台南</button>
+          <button type="button" class="city-chip" data-city="高雄">高雄</button>
+          <button type="button" class="city-chip" data-city="花蓮">花蓮</button>
+          <button type="button" class="city-chip" data-city="東京">東京</button>
+          <button type="button" class="city-chip" data-city="首爾">首爾</button>
+        </div>
+
+        <!-- Mobile Hero Weather Card -->
+        <div class="weather-hero-card">
+          <div class="weather-hero-top">
+            <div>
+              <div id="w-city-name" class="w-city-name">台北市</div>
+              <div id="w-city-region" class="w-city-region">台灣 ・ 即時氣象</div>
+            </div>
+            <div id="w-hero-icon" class="w-hero-icon">⛅</div>
+          </div>
+          <div class="weather-hero-main">
+            <div id="w-hero-temp" class="w-hero-temp">23°</div>
+            <div class="w-hero-meta">
+              <div id="w-hero-desc" class="w-hero-desc">多雲時晴</div>
+              <div id="w-hero-hl" class="w-hero-hl">最高 26° ・ 最低 19°</div>
+              <div id="w-hero-feels" class="w-hero-feels">體感溫度 24°</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detailed 6-Card Mobile Metrics Grid -->
+        <div class="weather-detail-grid">
+          <div class="w-stat-card">
+            <div class="w-stat-label">💧 相對濕度</div>
+            <div id="w-humidity" class="w-stat-val">--%</div>
+          </div>
+          <div class="w-stat-card">
+            <div class="w-stat-label">☔ 降雨機率</div>
+            <div id="w-rain-prob" class="w-stat-val">--%</div>
+          </div>
+          <div class="w-stat-card">
+            <div class="w-stat-label">💨 風速</div>
+            <div id="w-wind" class="w-stat-val">-- km/h</div>
+          </div>
+          <div class="w-stat-card">
+            <div class="w-stat-label">☀️ 紫外線 UV</div>
+            <div id="w-uv" class="w-stat-val">--</div>
+          </div>
+          <div class="w-stat-card">
+            <div class="w-stat-label">🌅 日出</div>
+            <div id="w-sunrise" class="w-stat-val">--:--</div>
+          </div>
+          <div class="w-stat-card">
+            <div class="w-stat-label">🌇 日落</div>
+            <div id="w-sunset" class="w-stat-val">--:--</div>
+          </div>
+        </div>
+
+        <!-- Hourly Forecast (Next 12 Hours) -->
+        <div class="weather-section-box">
+          <div class="w-section-title">⏱️ 未來 12 小時逐時預報</div>
+          <div id="w-hourly-strip" class="w-hourly-strip">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- 5-Day Forecast -->
+        <div class="weather-section-box">
+          <div class="w-section-title">📆 未來 5 天預報</div>
+          <div id="w-daily-list" class="w-daily-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 2: AR & Image Processing Filters -->
+    <section id="win-ar" class="desktop-window hidden" data-pos="left" style="width: 268px; max-height: 70vh;">
+      <header class="window-header">
+        <span class="window-title">🕶️ AR 穿戴與影像濾鏡</span>
+        <button class="win-close-btn" data-close-window="win-ar" title="關閉視窗">✕</button>
+      </header>
+      <div class="window-body">
+        <div class="dock-section">
+          <div class="dock-title">🕶️ AR 虛擬穿戴（478點鎖定）</div>
+          <div class="chip-grid" id="ar-controls">
+            <button class="chip-btn active" data-ar="none">關閉</button>
+            <button class="chip-btn" data-ar="sunglasses">🕶️ 墨鏡</button>
+            <button class="chip-btn" data-ar="crown">👑 皇冠</button>
+            <button class="chip-btn" data-ar="cat">🐱 貓耳</button>
+            <button class="chip-btn" data-ar="hud">🤖 HUD</button>
+            <button class="chip-btn" data-ar="blush">💄 美妝</button>
+          </div>
+        </div>
+
+        <div class="dock-section">
+          <div class="dock-title">🧪 影像處理濾鏡</div>
+          <div class="chip-grid" id="filter-controls">
+            <button class="chip-btn active" data-filter="normal">原圖</button>
+            <button class="chip-btn" data-filter="beauty">✨ 美肌</button>
+            <button class="chip-btn" data-filter="sketch">✏️ 素描</button>
+            <button class="chip-btn" data-filter="cyberpunk">⚡ 賽博</button>
+            <button class="chip-btn" data-filter="thermal">🌡️ 熱像</button>
+            <button class="chip-btn" data-filter="mirror-bw">🎬 黑白</button>
+          </div>
+        </div>
+
+        <div class="dock-section">
+          <div class="dock-title">📸 魔鏡快拍</div>
+          <button id="btn-snapshot" class="small-action-btn full-btn">📸 擷取目前魔鏡畫面</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 3: Voice Recognition + TTS AI Assistant -->
+    <section id="win-voice" class="desktop-window hidden" data-pos="bottom-center" style="width: min(580px, 92vw);">
+      <header class="window-header">
+        <span class="window-title">🎙️ 智慧魔鏡 AI 語音助理</span>
+        <div class="win-header-right">
+          <button id="btn-voice-gemini-status" class="mini-btn" data-open-window="win-settings">✨ 內建智慧引擎</button>
+          <button class="win-close-btn" data-close-window="win-voice" title="關閉視窗">✕</button>
+        </div>
+      </header>
+      <div class="window-body">
+        <div class="voice-controls">
+          <button id="btn-voice-mic" class="mic-btn" title="點擊開始語音辨識 (zh-TW)">
+            <span class="mic-icon">🎙️</span>
+            <span id="mic-label">點擊說話</span>
+          </button>
+          <form id="ai-chat-form" class="chat-form">
+            <input id="ai-chat-input" type="text" placeholder="說話或輸入指令（例：冷氣23度、戴上皇冠、今天行程、推薦穿搭、講個笑話）..." autocomplete="off" />
+            <button type="submit" class="chat-send-btn">發送</button>
+          </form>
+          <button id="btn-tts-toggle" class="tts-btn active" title="開關語音朗讀 (TTS)">🔊</button>
+        </div>
+        <div class="quick-prompts">
+          <button class="prompt-pill" data-prompt="魔鏡啊魔鏡，誰是世界上最美的人？">✨ 魔鏡問答</button>
+          <button class="prompt-pill" data-prompt="根據目前天氣幫我推薦今天的穿搭">👔 AI 穿搭建議</button>
+          <button class="prompt-pill" data-prompt="整理一下我今天的手動行程並提醒重點">📅 提醒行程</button>
+          <button class="prompt-pill" data-prompt="啟動出門模式">🚪 出門模式</button>
+          <button class="prompt-pill" data-prompt="戴上賽博墨鏡">🕶️ 試戴墨鏡</button>
+          <button class="prompt-pill" data-prompt="播放音樂">🎵 播放音樂</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 4: Editable Manual Schedule -->
+    <section id="win-schedule" class="desktop-window hidden" data-pos="top-right" style="width: min(380px, 92vw); max-height: 74vh;">
+      <header class="window-header">
+        <span id="schedule-title" class="window-title">📅 我的手動行程表</span>
+        <div class="win-header-right">
+          <span id="hub-mode-pill" class="pill-tag">e-Family</span>
+          <button class="win-close-btn" data-close-window="win-schedule" title="關閉視窗">✕</button>
+        </div>
+      </header>
+      <div class="window-body">
+        <!-- Manual Add Schedule Form -->
+        <form id="schedule-add-form" class="schedule-add-form">
+          <div class="schedule-form-row">
+            <input id="sched-time-input" type="time" class="form-input sched-time-field" value="14:00" required />
+            <select id="sched-tag-input" class="form-select sched-tag-field">
+              <option value="個人">📌 個人</option>
+              <option value="重要">⭐ 重要</option>
+              <option value="會議">💼 會議</option>
+              <option value="家庭">🏠 家庭</option>
+            </select>
+          </div>
+          <div class="schedule-form-row">
+            <input id="sched-text-input" type="text" class="form-input" placeholder="手動輸入行程內容（例：期末專題展示）..." autocomplete="off" required />
+            <button type="submit" class="btn-primary">➕ 新增</button>
+          </div>
+        </form>
+
+        <ul id="schedule-list" class="schedule-list">
+          <!-- Populated dynamically from localStorage -->
+        </ul>
+
+        <div class="schedule-footer">
+          <span id="schedule-count" class="muted">共 0 項行程</span>
+          <button id="btn-clear-done-sched" class="mini-btn">🗑️ 清除已完成</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 5: IoT Smart Home / Company Control Center -->
+    <section id="win-iot" class="desktop-window hidden" data-pos="bottom-left" style="width: min(440px, 90vw);">
+      <header class="window-header">
+        <span id="iot-title" class="window-title">🔌 智慧家電 IoT 中控</span>
+        <div class="win-header-right">
+          <span id="iot-watts" class="watt-badge">0W</span>
+          <button class="win-close-btn" data-close-window="win-iot" title="關閉視窗">✕</button>
+        </div>
+      </header>
+      <div class="window-body">
+        <div class="iot-scenes" style="margin-bottom: 6px;">
+          <span class="muted">一鍵情境：</span>
+          <button class="scene-btn" data-scene="home">回家</button>
+          <button class="scene-btn" data-scene="away">出門</button>
+          <button class="scene-btn" data-scene="focus">專注</button>
+          <button class="scene-btn" data-scene="sleep">睡眠</button>
+        </div>
+        <div id="iot-grid" class="iot-grid">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 6: MP3 / Video Media Player -->
+    <section id="win-media" class="desktop-window hidden" data-pos="bottom-right" style="width: min(370px, 90vw);">
+      <header class="window-header">
+        <span class="window-title">🎵 MP3 / Video 影音播放器</span>
+        <div class="win-header-right">
+          <label class="upload-media-btn" title="載入電腦內的 MP3 或 MP4 檔案">
+            📂 載入本機檔
+            <input id="media-file-input" type="file" accept="audio/*,video/*" multiple hidden />
+          </label>
+          <button class="win-close-btn" data-close-window="win-media" title="關閉視窗（音樂可於背景續播）">✕</button>
+        </div>
+      </header>
+      <div class="window-body">
+        <div class="media-body">
+          <div class="media-visual-wrap">
+            <canvas id="audio-visualizer" width="120" height="58"></canvas>
+            <video id="media-video-player" class="media-video hidden" controls playsinline></video>
+          </div>
+          <div class="media-info">
+            <div id="media-track-title" class="track-title">Chill Mirror Lo-Fi (內建)</div>
+            <div id="media-track-sub" class="track-sub">Web Audio 氛圍音景 ・ 隨時可播</div>
+            <div class="media-buttons">
+              <button id="btn-media-prev" class="media-btn">⏮</button>
+              <button id="btn-media-play" class="media-btn primary">▶</button>
+              <button id="btn-media-next" class="media-btn">⏭</button>
+              <input id="media-volume" type="range" min="0" max="1" step="0.05" value="0.6" title="音量" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 7: AI Style & Stable Diffusion Studio -->
+    <section id="win-studio" class="desktop-window hidden" data-pos="center" style="width: min(860px, 94vw); max-height: 82vh;">
+      <header class="window-header">
+        <span class="window-title">🎨 AI 魔鏡造型生圖室（Stable Diffusion / DALL-E / 內建風格）</span>
+        <button class="win-close-btn" data-close-window="win-studio" title="關閉視窗">✕</button>
+      </header>
+      <div class="window-body">
+        <div class="studio-layout">
+          <div class="studio-col">
+            <div class="studio-label">1. 來源照片（目前魔鏡畫面）</div>
+            <canvas id="studio-source-canvas" width="420" height="315" class="studio-canvas"></canvas>
+            <div class="studio-row">
+              <button id="btn-studio-capture" class="btn-secondary">📸 重新擷取鏡面</button>
+              <select id="studio-engine" class="form-select">
+                <option value="local-canvas">⚡ 內建即時 AI 風格渲染（免 API Key）</option>
+                <option value="sd-local">🖥️ 本機 Stable Diffusion WebUI (127.0.0.1:7860)</option>
+                <option value="openai-dalle">☁️ OpenAI DALL-E 3</option>
+              </select>
+            </div>
+            <div class="studio-label">2. 選擇風格與提示詞 (Prompt)</div>
+            <div class="style-presets" id="studio-presets">
+              <button class="chip-btn active" data-style="cyberpunk" data-prompt="cyberpunk neon futuristic fashion portrait, glowing rim lighting, high detail">⚡ 賽博龐克</button>
+              <button class="chip-btn" data-style="anime" data-prompt="japanese anime cel shaded portrait, vibrant colors, studio ghibli lighting">🌸 日系動漫</button>
+              <button class="chip-btn" data-style="oil" data-prompt="royal renaissance oil painting portrait, golden frame museum lighting">🖼️ 宮廷油畫</button>
+              <button class="chip-btn" data-style="magazine" data-prompt="Vogue high fashion magazine cover, studio editorial lighting, chic outfit">📰 時尚封面</button>
+              <button class="chip-btn" data-style="sketch" data-prompt="fine art charcoal architectural ink sketch portrait on textured paper">✏️ 藝術素描</button>
+            </div>
+            <input id="studio-prompt" type="text" class="form-input" value="cyberpunk neon futuristic fashion portrait, glowing rim lighting, high detail" />
+            <button id="btn-studio-generate" class="btn-primary full-btn">✨ 開始生成魔鏡風格照</button>
+          </div>
+          <div class="studio-col">
+            <div class="studio-label">3. 生成結果與 AI 造型點評</div>
+            <div class="studio-result-wrap">
+              <canvas id="studio-result-canvas" width="420" height="315" class="studio-canvas"></canvas>
+              <img id="studio-result-img" class="studio-canvas hidden" alt="AI 生成結果" />
+              <div id="studio-loading" class="studio-loading hidden">✨ AI 正在渲染專屬風格照...</div>
+            </div>
+            <p id="studio-commentary" class="studio-commentary">點擊「開始生成魔鏡風格照」，系統將擷取您的鏡面影像並進行風格重繪。</p>
+            <div class="studio-row">
+              <button id="btn-studio-download" class="btn-primary full-btn">💾 下載成品圖</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 8: 128-D Face Recognition Management -->
+    <section id="win-face" class="desktop-window hidden" data-pos="center" style="width: min(600px, 92vw); max-height: 80vh;">
+      <header class="window-header">
+        <span class="window-title">👤 128維深度學習臉部辨識（Face Recognition）</span>
+        <button class="win-close-btn" data-close-window="win-face" title="關閉視窗">✕</button>
+      </header>
+      <div class="window-body">
+        <div class="face-status-bar">
+          <span id="face-model-status" class="face-model-pill">⏳ 載入 128維神經網路臉部辨識模型中...</span>
+          <button id="btn-resume-auto-face" class="mini-btn hidden">🔄 恢復自動辨識</button>
+        </div>
+        <p class="modal-desc">使用 ResNet 128 維人臉特徵向量計算歐氏距離比對身份。支援「現場鏡頭擷取」或「上傳成員照片」建檔；重複註冊同名成員可多角度補樣！</p>
+        <div class="enroll-form">
+          <input id="enroll-name" type="text" class="form-input" placeholder="輸入成員姓名（例：小明、媽媽、朋友）" />
+          <select id="enroll-role" class="form-select small-w">
+            <option value="家庭成員">家庭成員</option>
+            <option value="管理員">管理員</option>
+            <option value="公司員工">公司員工</option>
+            <option value="VIP 訪客">VIP 訪客</option>
+          </select>
+        </div>
+        <div class="enroll-actions">
+          <button id="btn-enroll-face" class="btn-primary">📸 擷取目前鏡頭臉部註冊</button>
+          <label class="btn-secondary upload-face-label">
+            🖼️ 上傳照片註冊成員
+            <input id="enroll-photo-input" type="file" accept="image/*" hidden />
+          </label>
+        </div>
+        <div id="enroll-feedback" class="enroll-feedback hidden"></div>
+        <div id="face-profiles-list" class="profiles-list">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- WINDOW 9: Gemini & System Settings -->
+    <section id="win-settings" class="desktop-window hidden" data-pos="center" style="width: min(620px, 92vw); max-height: 82vh;">
+      <header class="window-header">
+        <span class="window-title">⚙️ Gemini AI 串接與系統設定</span>
+        <button class="win-close-btn" data-close-window="win-settings" title="關閉視窗">✕</button>
+      </header>
+      <div class="window-body">
+        <!-- Prominent Gemini Connection Card -->
+        <div class="gemini-config-card">
+          <div class="studio-label">✨ Google Gemini API 連線（推薦預設）</div>
+          <p class="modal-desc">貼上您在 Google AI Studio 申請的 Gemini API Key（僅存於本機瀏覽器），魔鏡即可用 Gemini 即時回答天氣穿搭、手動行程與所有問題。</p>
+          <div class="settings-grid">
+            <label>
+              <span>AI 引擎</span>
+              <select id="cfg-ai-provider" class="form-select">
+                <option value="gemini">✨ Google Gemini（使用我的 API Key）</option>
+                <option value="local">⚡ 內建離線魔鏡引擎（免金鑰）</option>
+                <option value="openai">OpenAI ChatGPT</option>
+                <option value="claude">Anthropic Claude</option>
+                <option value="grok">xAI Grok</option>
+              </select>
+            </label>
+            <label>
+              <span>Gemini 模型版本</span>
+              <select id="cfg-gemini-model" class="form-select">
+                <option value="gemini-2.5-flash">gemini-2.5-flash（快速推薦）</option>
+                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite（高免費額度）</option>
+                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro（高階推理）</option>
+              </select>
+            </label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:5px;font-size:0.77rem;color:#cbd5e1;">
+            <span>我的 Gemini API Key</span>
+            <div class="studio-row">
+              <input id="cfg-ai-key" type="password" class="form-input" placeholder="貼上 AIzaSy... 開頭的 Gemini API Key" autocomplete="off" />
+              <button id="btn-test-gemini" type="button" class="btn-secondary">🧪 測試連線</button>
+            </div>
+          </label>
+          <div id="gemini-test-feedback" class="enroll-feedback hidden"></div>
+        </div>
+
+        <div class="settings-grid">
+          <label>
+            <span>Stable Diffusion WebUI 位址</span>
+            <input id="cfg-sd-url" type="text" class="form-input" value="http://127.0.0.1:7860" />
+          </label>
+          <label>
+            <span>真實 IoT Webhook（ESP32 / HA，選填）</span>
+            <input id="cfg-iot-webhook" type="text" class="form-input" placeholder="例：http://192.168.1.50/api/control" />
+          </label>
+          <label>
+            <span>桌布鏡頭亮度／透明度</span>
+            <input id="cfg-mirror-opacity" type="range" min="0.15" max="1" step="0.05" value="0.96" />
+          </label>
+          <label>
+            <span>TTS 語音速度</span>
+            <input id="cfg-tts-rate" type="range" min="0.7" max="1.4" step="0.05" value="1.05" />
+          </label>
+        </div>
+        <div class="modal-footer" style="margin-top: 6px;">
+          <button id="btn-save-settings" class="btn-primary">套用並儲存設定</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===== FLOATING DESKTOP TASKBAR / DOCK (Bottom Center) ===== -->
+  <nav class="desktop-dock" aria-label="魔鏡桌面工作列">
+    <div class="dock-apps">
+      <button class="dock-item" data-toggle-window="win-weather" title="開啟／關閉 手機風格天氣預報">
+        <span class="dock-icon">🌤️</span>
+        <span class="dock-label">天氣</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-schedule" title="開啟／關閉 手動行程表">
+        <span class="dock-icon">📅</span>
+        <span class="dock-label">行程</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-voice" title="開啟／關閉 智慧魔鏡 AI 語音助理">
+        <span class="dock-icon">🎙️</span>
+        <span class="dock-label">AI語音</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-ar" title="開啟／關閉 AR 穿戴與影像濾鏡">
+        <span class="dock-icon">🕶️</span>
+        <span class="dock-label">AR濾鏡</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-iot" title="開啟／關閉 IoT 智慧家電中控">
+        <span class="dock-icon">🔌</span>
+        <span class="dock-label">IoT中控</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-media" title="開啟／關閉 MP3 / Video 影音播放器">
+        <span class="dock-icon">🎵</span>
+        <span class="dock-label">影音</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-studio" title="開啟／關閉 AI 造型生圖室">
+        <span class="dock-icon">🎨</span>
+        <span class="dock-label">生圖室</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-face" title="開啟／關閉 128維臉部辨識管理">
+        <span class="dock-icon">👤</span>
+        <span class="dock-label">臉部辨識</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-settings" title="開啟／關閉 Gemini 與系統設定">
+        <span class="dock-icon">⚙️</span>
+        <span class="dock-label">設定</span>
+        <span class="dock-dot"></span>
+      </button>
+    </div>
+
+    <div class="dock-divider"></div>
+
+    <div class="dock-system">
+      <button id="btn-toggle-hub" class="dock-sys-btn" title="切換 智慧家庭 / 智慧企業模式">🏠/🏢</button>
+      <button id="btn-camera-toggle" class="dock-sys-btn active" title="切換 鏡頭桌布 / 實體雙面鏡純黑模式">📷</button>
+      <button id="btn-toggle-facebox" class="dock-sys-btn active" title="顯示／隱藏人臉偵測框">🎯</button>
+      <button id="btn-show-desktop" class="dock-sys-btn" title="一鍵收合全部視窗（純看鏡頭桌布）">🖥️</button>
+      <button id="btn-fullscreen" class="dock-sys-btn" title="全螢幕 1:1 螢幕比例">⛶</button>
+    </div>
+  </nav>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

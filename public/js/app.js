@@ -1,0 +1,1300 @@
+import { VisionAREngine } from './vision-ar.js';
+import { AIStyleStudio } from './ai-studio.js';
+import { MirrorMediaPlayer } from './media-player.js';
+import { VoiceAIEngine } from './voice-ai.js';
+
+const CFG_STORAGE_KEY = 'aura_mirror_config_v4';
+const SCHED_STORAGE_KEY = 'aura_mirror_schedule_v1';
+const CITY_STORAGE_KEY = 'aura_mirror_weather_city_v1';
+const IOT_STORAGE_KEY = 'aura_mirror_iot_v1';
+
+const DEFAULT_IOT_STATE = {
+  livingLight: { id: 'livingLight', name: '客廳主燈', room: '客廳', type: 'switch', on: true, watts: 28, icon: '💡' },
+  ac: { id: 'ac', name: '智慧冷氣', room: '客廳', type: 'climate', on: true, temp: 24, watts: 850, icon: '❄️' },
+  fan: { id: 'fan', name: '循環扇', room: '玄關', type: 'switch', on: false, watts: 35, icon: '🌀' },
+  purifier: { id: 'purifier', name: '空氣清淨機', room: '客廳', type: 'switch', on: true, watts: 42, icon: '🍃' },
+  curtain: { id: 'curtain', name: '電動窗簾', room: '客廳', type: 'switch', on: true, watts: 12, icon: '🪟' },
+  lock: { id: 'lock', name: '大門電子鎖', room: '玄關', type: 'lock', on: true, watts: 5, icon: '🔒' },
+};
+
+function loadLocalIoTState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(IOT_STORAGE_KEY) || 'null');
+    if (saved && saved.livingLight) return saved;
+  } catch (_) {}
+  return JSON.parse(JSON.stringify(DEFAULT_IOT_STATE));
+}
+
+function saveLocalIoTState(state) {
+  try {
+    localStorage.setItem(IOT_STORAGE_KEY, JSON.stringify(state));
+  } catch (_) {}
+}
+
+const DEFAULT_CONFIG = {
+  hubMode: 'e-family',
+  aiProvider: 'local',
+  geminiModel: 'gemini-2.5-flash',
+  aiKey: '',
+  sdUrl: 'http://127.0.0.1:7860',
+  iotWebhookUrl: '',
+  mirrorOpacity: 0.96,
+  ttsRate: 1.05,
+};
+
+const DEFAULT_CITY = {
+  name: '台北',
+  region: '台灣',
+  lat: 25.033,
+  lon: 121.5654,
+};
+
+// Built-in popular cities for instant Chinese city matching
+const PRESET_CITIES = [
+  { name: '台北', aliases: ['臺北', '台北市', '臺北市', 'taipei'], region: '台灣', lat: 25.033, lon: 121.5654 },
+  { name: '新北', aliases: ['新北市', 'new taipei'], region: '台灣', lat: 25.012, lon: 121.4657 },
+  { name: '基隆', aliases: ['基隆市', 'keelung'], region: '台灣', lat: 25.1276, lon: 121.7392 },
+  { name: '桃園', aliases: ['桃園市', 'taoyuan'], region: '台灣', lat: 24.9936, lon: 121.301 },
+  { name: '新竹', aliases: ['新竹市', '新竹縣', 'hsinchu'], region: '台灣', lat: 24.8138, lon: 120.9675 },
+  { name: '苗栗', aliases: ['苗栗縣', 'miaoli'], region: '台灣', lat: 24.5602, lon: 120.8214 },
+  { name: '台中', aliases: ['臺中', '台中市', '臺中市', 'taichung'], region: '台灣', lat: 24.1477, lon: 120.6736 },
+  { name: '彰化', aliases: ['彰化縣', 'changhua'], region: '台灣', lat: 24.0518, lon: 120.5161 },
+  { name: '嘉義', aliases: ['嘉義市', '嘉義縣', 'chiayi'], region: '台灣', lat: 23.4801, lon: 120.4491 },
+  { name: '台南', aliases: ['臺南', '台南市', '臺南市', 'tainan'], region: '台灣', lat: 22.9999, lon: 120.2269 },
+  { name: '高雄', aliases: ['高雄市', 'kaohsiung'], region: '台灣', lat: 22.6273, lon: 120.3014 },
+  { name: '屏東', aliases: ['屏東縣', 'pingtung'], region: '台灣', lat: 22.6762, lon: 120.4929 },
+  { name: '宜蘭', aliases: ['宜蘭縣', 'yilan'], region: '台灣', lat: 24.757, lon: 121.753 },
+  { name: '花蓮', aliases: ['花蓮縣', 'hualien'], region: '台灣', lat: 23.9872, lon: 121.6016 },
+  { name: '台東', aliases: ['臺東', '台東縣', 'taitung'], region: '台灣', lat: 22.7583, lon: 121.1444 },
+  { name: '澎湖', aliases: ['澎湖縣', 'penghu'], region: '台灣', lat: 23.5712, lon: 119.5793 },
+  { name: '東京', aliases: ['tokyo'], region: '日本', lat: 35.6762, lon: 139.6503 },
+  { name: '大阪', aliases: ['osaka'], region: '日本', lat: 34.6937, lon: 135.5023 },
+  { name: '首爾', aliases: ['seoul'], region: '韓國', lat: 37.5665, lon: 126.978 },
+  { name: '香港', aliases: ['hong kong'], region: '香港', lat: 22.3193, lon: 114.1694 },
+  { name: '新加坡', aliases: ['singapore'], region: '新加坡', lat: 1.3521, lon: 103.8198 },
+  { name: '紐約', aliases: ['new york'], region: '美國', lat: 40.7128, lon: -74.006 },
+  { name: '倫敦', aliases: ['london'], region: '英國', lat: 51.5074, lon: -0.1278 },
+];
+
+function loadConfig() {
+  try {
+    return { ...DEFAULT_CONFIG, ...JSON.parse(localStorage.getItem(CFG_STORAGE_KEY) || '{}') };
+  } catch (_) {
+    return { ...DEFAULT_CONFIG };
+  }
+}
+
+function saveConfig(cfg) {
+  localStorage.setItem(CFG_STORAGE_KEY, JSON.stringify(cfg));
+}
+
+function loadSelectedCity() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CITY_STORAGE_KEY) || 'null');
+    if (saved && typeof saved.lat === 'number' && typeof saved.lon === 'number') return saved;
+  } catch (_) {}
+  return { ...DEFAULT_CITY };
+}
+
+function saveSelectedCity(city) {
+  localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(city));
+}
+
+function loadScheduleItems() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SCHED_STORAGE_KEY) || 'null');
+    if (Array.isArray(saved)) return saved;
+  } catch (_) {}
+  return [
+    { id: 's-1', time: '10:00', tag: '重要', text: '程式語言期末專題簡報準備', done: false },
+    { id: 's-2', time: '14:30', tag: '個人', text: '測試 AI 智慧魔鏡與 Gemini 對話', done: false },
+  ];
+}
+
+function saveScheduleItems(items) {
+  localStorage.setItem(SCHED_STORAGE_KEY, JSON.stringify(items));
+}
+
+// ===== DOM References =====
+const els = {
+  clockTime: document.getElementById('clock-time'),
+  clockSeconds: document.getElementById('clock-seconds'),
+  clockDate: document.getElementById('clock-date'),
+  weatherIcon: document.getElementById('weather-icon'),
+  weatherTemp: document.getElementById('weather-temp'),
+  weatherDesc: document.getElementById('weather-desc'),
+  recognizedUser: document.getElementById('recognized-user'),
+  visionMetrics: document.getElementById('vision-metrics'),
+  aiProviderBadge: document.getElementById('ai-provider-badge'),
+  aiReplyText: document.getElementById('ai-reply-text'),
+  aiToastBar: document.getElementById('ai-toast-bar'),
+  hubModePill: document.getElementById('hub-mode-pill'),
+  scheduleTitle: document.getElementById('schedule-title'),
+  scheduleList: document.getElementById('schedule-list'),
+  scheduleCount: document.getElementById('schedule-count'),
+  iotTitle: document.getElementById('iot-title'),
+  iotGrid: document.getElementById('iot-grid'),
+  iotWatts: document.getElementById('iot-watts'),
+  mirrorCanvas: document.getElementById('mirror-canvas'),
+  webcamVideo: document.getElementById('webcam-video'),
+  cameraFallbackBanner: document.getElementById('camera-fallback-banner'),
+  snapshotToast: document.getElementById('snapshot-toast'),
+  snapshotThumb: document.getElementById('snapshot-thumb'),
+  btnSnapDownload: document.getElementById('btn-snap-download'),
+};
+
+let config = loadConfig();
+let selectedCity = loadSelectedCity();
+let scheduleItems = loadScheduleItems();
+let iotState = {};
+let hasServerGeminiKey = false;
+let weatherSummary = `${selectedCity.name} 23°C 多雲時晴`;
+let lastSnapshotDataUrl = null;
+
+function showAIToast(text) {
+  els.aiReplyText.textContent = text;
+  els.aiToastBar.classList.remove('hidden');
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+// ===== 0. Desktop Window Manager (Open / Close / Focus / Drag) =====
+let topZIndex = 30;
+const positionedWindows = new Set();
+
+function syncDockStates() {
+  document.querySelectorAll('.dock-item[data-toggle-window]').forEach((btn) => {
+    const winId = btn.dataset.toggleWindow;
+    const winEl = document.getElementById(winId);
+    const isOpen = winEl && !winEl.classList.contains('hidden');
+    btn.classList.toggle('open', Boolean(isOpen));
+  });
+}
+
+function focusWindow(winEl) {
+  if (!winEl) return;
+  topZIndex += 1;
+  winEl.style.zIndex = String(topZIndex);
+  document.querySelectorAll('.desktop-window').forEach((w) => w.classList.toggle('focused', w === winEl));
+}
+
+function positionWindowInitially(winEl) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const rect = winEl.getBoundingClientRect();
+  const w = rect.width || 340;
+  const h = rect.height || 260;
+  const pos = winEl.dataset.pos || 'center';
+  const dockSafeBottom = 94;
+  const topSafe = 110;
+
+  let left = (vw - w) / 2;
+  let top = (vh - h - dockSafeBottom) / 2;
+
+  if (pos === 'left') {
+    left = 18;
+    top = Math.max(topSafe, (vh - h - dockSafeBottom) / 2);
+  } else if (pos === 'right') {
+    left = vw - w - 18;
+    top = Math.max(topSafe, (vh - h - dockSafeBottom) / 2);
+  } else if (pos === 'top-right') {
+    left = vw - w - 18;
+    top = topSafe - 14;
+  } else if (pos === 'bottom-left') {
+    left = 18;
+    top = vh - h - dockSafeBottom;
+  } else if (pos === 'bottom-right') {
+    left = vw - w - 18;
+    top = vh - h - dockSafeBottom;
+  } else if (pos === 'bottom-center') {
+    left = (vw - w) / 2;
+    top = vh - h - dockSafeBottom;
+  }
+
+  left = Math.max(10, Math.min(vw - w - 10, left));
+  top = Math.max(10, Math.min(vh - Math.min(h, vh - 100) - 86, top));
+
+  winEl.style.left = `${Math.round(left)}px`;
+  winEl.style.top = `${Math.round(top)}px`;
+}
+
+function clampAllWindowsIntoViewport() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  document.querySelectorAll('.desktop-window:not(.hidden)').forEach((winEl) => {
+    const rect = winEl.getBoundingClientRect();
+    const left = Math.max(8, Math.min(vw - rect.width - 8, rect.left));
+    const top = Math.max(8, Math.min(vh - Math.min(rect.height, vh - 96) - 86, rect.top));
+    winEl.style.left = `${Math.round(left)}px`;
+    winEl.style.top = `${Math.round(top)}px`;
+  });
+}
+
+function openWindow(winId) {
+  const winEl = document.getElementById(winId);
+  if (!winEl) return;
+  const wasHidden = winEl.classList.contains('hidden');
+  winEl.classList.remove('hidden');
+
+  if (!positionedWindows.has(winId)) {
+    positionWindowInitially(winEl);
+    positionedWindows.add(winId);
+  } else if (wasHidden) {
+    clampAllWindowsIntoViewport();
+  }
+
+  focusWindow(winEl);
+  syncDockStates();
+
+  if (winId === 'win-studio') studio.captureFromMirror(els.mirrorCanvas);
+  if (winId === 'win-face') renderFaceProfiles();
+  if (winId === 'win-settings') applyConfigToUI();
+  if (winId === 'win-weather') fetchDetailedWeather(selectedCity);
+}
+
+function closeWindow(winId) {
+  const winEl = document.getElementById(winId);
+  if (!winEl) return;
+  winEl.classList.add('hidden');
+  winEl.classList.remove('focused');
+  syncDockStates();
+}
+
+function toggleWindow(winId) {
+  const winEl = document.getElementById(winId);
+  if (!winEl) return;
+  if (winEl.classList.contains('hidden')) openWindow(winId);
+  else closeWindow(winId);
+}
+
+function closeAllWindows() {
+  document.querySelectorAll('.desktop-window').forEach((w) => {
+    w.classList.add('hidden');
+    w.classList.remove('focused');
+  });
+  syncDockStates();
+}
+
+function initWindowDragging() {
+  document.querySelectorAll('.desktop-window').forEach((winEl) => {
+    winEl.addEventListener('pointerdown', () => focusWindow(winEl));
+
+    const header = winEl.querySelector('.window-header');
+    if (!header) return;
+
+    header.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, label, input, select')) return;
+      e.preventDefault();
+      focusWindow(winEl);
+
+      const rect = winEl.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
+
+      const onMove = (ev) => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const nextLeft = Math.max(6, Math.min(vw - rect.width - 6, ev.clientX - offsetX));
+        const nextTop = Math.max(6, Math.min(vh - 70, ev.clientY - offsetY));
+        winEl.style.left = `${Math.round(nextLeft)}px`;
+        winEl.style.top = `${Math.round(nextTop)}px`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  });
+
+  window.addEventListener('resize', clampAllWindowsIntoViewport);
+}
+initWindowDragging();
+
+document.querySelectorAll('[data-toggle-window]').forEach((btn) => {
+  btn.addEventListener('click', () => toggleWindow(btn.dataset.toggleWindow));
+});
+document.querySelectorAll('[data-open-window]').forEach((btn) => {
+  btn.addEventListener('click', () => openWindow(btn.dataset.openWindow));
+});
+document.querySelectorAll('[data-close-window]').forEach((btn) => {
+  btn.addEventListener('click', () => closeWindow(btn.dataset.closeWindow));
+});
+document.getElementById('btn-show-desktop').addEventListener('click', () => {
+  closeAllWindows();
+  els.aiToastBar.classList.add('hidden');
+});
+document.getElementById('btn-hide-ai-toast').addEventListener('click', () => {
+  els.aiToastBar.classList.add('hidden');
+});
+
+// ===== 1. Clock & Mobile-Style Weather App =====
+function updateClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  els.clockTime.textContent = `${hh}:${mm}`;
+  els.clockSeconds.textContent = `:${ss}`;
+  els.clockDate.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${days[now.getDay()]}`;
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+function describeWeatherCode(code) {
+  if (code === 0) return { icon: '☀️', desc: '晴朗無雲' };
+  if (code === 1) return { icon: '🌤️', desc: '大致晴朗' };
+  if (code === 2) return { icon: '⛅', desc: '多雲時晴' };
+  if (code === 3) return { icon: '☁️', desc: '陰天多雲' };
+  if (code === 45 || code === 48) return { icon: '🌫️', desc: '起霧能見度低' };
+  if (code >= 51 && code <= 57) return { icon: '🌦️', desc: '細雨毛毛' };
+  if (code >= 61 && code <= 67) return { icon: '🌧️', desc: '降雨記得帶傘' };
+  if (code >= 71 && code <= 77) return { icon: '❄️', desc: '降雪偏冷' };
+  if (code >= 80 && code <= 82) return { icon: '🌦️', desc: '短暫陣雨' };
+  if (code >= 95) return { icon: '⛈️', desc: '雷陣雨注意' };
+  return { icon: '⛅', desc: '多雲時晴' };
+}
+
+function highlightActiveCityChip() {
+  document.querySelectorAll('#weather-quick-cities .city-chip').forEach((btn) => {
+    btn.classList.toggle('active', selectedCity.name.includes(btn.dataset.city));
+  });
+}
+
+async function fetchDetailedWeather(city) {
+  selectedCity = city;
+  saveSelectedCity(city);
+  highlightActiveCityChip();
+
+  document.getElementById('w-city-name').textContent = city.name;
+  document.getElementById('w-city-region').textContent = `${city.region || '全球'} ・ 更新氣象資料中...`;
+
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max&timezone=auto&forecast_days=5`;
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error('氣象 API 暫時無法連線');
+    const data = await resp.json();
+
+    const cur = data.current || {};
+    const daily = data.daily || {};
+    const hourly = data.hourly || {};
+
+    const temp = Math.round(cur.temperature_2m ?? 23);
+    const feels = Math.round(cur.apparent_temperature ?? temp);
+    const hum = Math.round(cur.relative_humidity_2m ?? 65);
+    const wind = Math.round(cur.wind_speed_10m ?? 8);
+    const info = describeWeatherCode(cur.weather_code ?? 2);
+
+    const hi0 = Math.round(daily.temperature_2m_max?.[0] ?? temp + 3);
+    const lo0 = Math.round(daily.temperature_2m_min?.[0] ?? temp - 3);
+    const rainProb = daily.precipitation_probability_max?.[0] ?? 20;
+    const uvMax = daily.uv_index_max?.[0] != null ? daily.uv_index_max[0].toFixed(1) : '--';
+    const sunrise = (daily.sunrise?.[0] || '').split('T')[1] || '--:--';
+    const sunset = (daily.sunset?.[0] || '').split('T')[1] || '--:--';
+
+    // Sync top-left ambient mirror weather bar
+    els.weatherIcon.textContent = info.icon;
+    els.weatherTemp.textContent = `${temp}°C`;
+    els.weatherDesc.textContent = `${city.name}・${info.desc}`;
+
+    // Update mobile weather app Hero & 6-card detail stats
+    document.getElementById('w-city-name').textContent = city.name;
+    document.getElementById('w-city-region').textContent = `${city.region || '即時定位'} ・ 剛剛更新`;
+    document.getElementById('w-hero-icon').textContent = info.icon;
+    document.getElementById('w-hero-temp').textContent = `${temp}°`;
+    document.getElementById('w-hero-desc').textContent = info.desc;
+    document.getElementById('w-hero-hl').textContent = `最高 ${hi0}° ・ 最低 ${lo0}°`;
+    document.getElementById('w-hero-feels').textContent = `體感溫度 ${feels}°`;
+
+    document.getElementById('w-humidity').textContent = `${hum}%`;
+    document.getElementById('w-rain-prob').textContent = `${rainProb}%`;
+    document.getElementById('w-wind').textContent = `${wind} km/h`;
+    document.getElementById('w-uv').textContent = `${uvMax}`;
+    document.getElementById('w-sunrise').textContent = sunrise;
+    document.getElementById('w-sunset').textContent = sunset;
+
+    weatherSummary = `${city.name} ${temp}°C（體感 ${feels}°C），${info.desc}，濕度 ${hum}%，降雨機率 ${rainProb}%，最高 ${hi0}°C／最低 ${lo0}°C`;
+
+    // Render Next 12 Hours Strip
+    const hourlyStrip = document.getElementById('w-hourly-strip');
+    hourlyStrip.innerHTML = '';
+    const times = hourly.time || [];
+    const nowIsoPrefix = (cur.time || '').slice(0, 13);
+    let startIdx = times.findIndex((t) => t.startsWith(nowIsoPrefix));
+    if (startIdx < 0) startIdx = 0;
+
+    for (let i = startIdx; i < Math.min(times.length, startIdx + 12); i++) {
+      const hh = (times[i] || '').split('T')[1]?.slice(0, 5) || '--';
+      const hTemp = Math.round(hourly.temperature_2m?.[i] ?? temp);
+      const hRain = hourly.precipitation_probability?.[i] ?? 0;
+      const hInfo = describeWeatherCode(hourly.weather_code?.[i] ?? 2);
+      const card = document.createElement('div');
+      card.className = 'w-hour-card';
+      card.innerHTML = `
+        <span class="muted">${i === startIdx ? '現在' : hh}</span>
+        <span style="font-size:1.15rem">${hInfo.icon}</span>
+        <strong>${hTemp}°</strong>
+        <span class="w-hour-rain">💧${hRain}%</span>
+      `;
+      hourlyStrip.appendChild(card);
+    }
+
+    // Render 5-Day Forecast List
+    const dailyList = document.getElementById('w-daily-list');
+    dailyList.innerHTML = '';
+    const weekNames = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+    const dTimes = daily.time || [];
+    const globalMin = Math.min(...(daily.temperature_2m_min || [10]));
+    const globalMax = Math.max(...(daily.temperature_2m_max || [35]));
+    const span = Math.max(1, globalMax - globalMin);
+
+    for (let i = 0; i < dTimes.length; i++) {
+      const dt = new Date(`${dTimes[i]}T12:00:00`);
+      const label = i === 0 ? '今天' : weekNames[dt.getDay()];
+      const dInfo = describeWeatherCode(daily.weather_code?.[i] ?? 2);
+      const dLo = Math.round(daily.temperature_2m_min?.[i] ?? lo0);
+      const dHi = Math.round(daily.temperature_2m_max?.[i] ?? hi0);
+      const dRain = daily.precipitation_probability_max?.[i] ?? 0;
+      const fillPct = Math.max(18, Math.round(((dHi - dLo) / span) * 100));
+
+      const row = document.createElement('div');
+      row.className = 'w-daily-row';
+      row.innerHTML = `
+        <strong>${label}</strong>
+        <span>${dInfo.icon}</span>
+        <span class="w-hour-rain">💧${dRain}%</span>
+        <div class="w-temp-bar-track"><div class="w-temp-bar-fill" style="width:${fillPct}%"></div></div>
+        <span style="text-align:right;font-variant-numeric:tabular-nums">${dLo}° / <strong>${dHi}°</strong></span>
+      `;
+      dailyList.appendChild(row);
+    }
+  } catch (err) {
+    document.getElementById('w-city-region').textContent = `${city.region || ''} ・ 離線模式（暫無法取得最新氣象）`;
+  }
+}
+
+async function searchCityAndSelect(query) {
+  const clean = query.trim();
+  if (!clean) return;
+  const resultsBox = document.getElementById('weather-search-results');
+  resultsBox.classList.add('hidden');
+  resultsBox.innerHTML = '';
+
+  // 1. Check built-in preset Chinese/popular city list first for instant hit
+  const lower = clean.toLowerCase();
+  const presetMatch = PRESET_CITIES.find(
+    (c) => c.name === clean || c.aliases.some((a) => a.toLowerCase() === lower)
+  );
+  if (presetMatch) {
+    await fetchDetailedWeather({ name: presetMatch.name, region: presetMatch.region, lat: presetMatch.lat, lon: presetMatch.lon });
+    document.getElementById('weather-city-input').value = '';
+    showAIToast(`🌤️ 已切換天氣城市至「${presetMatch.name}」`);
+    return;
+  }
+
+  // 2. Query Open-Meteo global Geocoding API for any city worldwide
+  resultsBox.classList.remove('hidden');
+  resultsBox.innerHTML = '<div class="muted" style="padding:4px 6px;">🔍 搜尋全球城市中...</div>';
+  try {
+    const resp = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(clean)}&count=5&language=zh&format=json`);
+    const data = await resp.json();
+    const list = data.results || [];
+    if (list.length === 0) {
+      resultsBox.innerHTML = `<div class="muted" style="padding:4px 6px;">找不到「${escapeHtml(clean)}」，可試試輸入英文城市名（如 Kyoto、Paris、Los Angeles）。</div>`;
+      return;
+    }
+
+    if (list.length === 1) {
+      const c = list[0];
+      resultsBox.classList.add('hidden');
+      await fetchDetailedWeather({
+        name: c.name,
+        region: [c.admin1, c.country].filter(Boolean).join(' ・ '),
+        lat: c.latitude,
+        lon: c.longitude,
+      });
+      document.getElementById('weather-city-input').value = '';
+      showAIToast(`🌤️ 已切換天氣城市至「${c.name}」`);
+      return;
+    }
+
+    resultsBox.innerHTML = '';
+    for (const c of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'weather-result-item';
+      const regionStr = [c.admin1, c.country].filter(Boolean).join(' ・ ');
+      btn.innerHTML = `<strong>${escapeHtml(c.name)}</strong><span class="muted">${escapeHtml(regionStr)}</span>`;
+      btn.addEventListener('click', async () => {
+        resultsBox.classList.add('hidden');
+        document.getElementById('weather-city-input').value = '';
+        await fetchDetailedWeather({ name: c.name, region: regionStr, lat: c.latitude, lon: c.longitude });
+        showAIToast(`🌤️ 已切換天氣城市至「${c.name}」`);
+      });
+      resultsBox.appendChild(btn);
+    }
+  } catch (_) {
+    resultsBox.innerHTML = '<div class="muted" style="padding:4px 6px;">⚠️ 城市搜尋連線失敗，請檢查網路狀態。</div>';
+  }
+}
+
+document.getElementById('weather-search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  searchCityAndSelect(document.getElementById('weather-city-input').value);
+});
+
+document.getElementById('weather-quick-cities').addEventListener('click', (e) => {
+  const btn = e.target.closest('.city-chip');
+  if (!btn) return;
+  searchCityAndSelect(btn.dataset.city);
+});
+
+document.getElementById('btn-weather-refresh').addEventListener('click', () => {
+  fetchDetailedWeather(selectedCity);
+});
+
+fetchDetailedWeather(selectedCity);
+
+// ===== 2. Manual Editable Schedule =====
+function getScheduleSummaryForAI() {
+  if (!scheduleItems.length) return '今天目前尚未新增任何行程';
+  return scheduleItems
+    .slice()
+    .sort((a, b) => a.time.localeCompare(b.time))
+    .map((s) => `${s.time} [${s.tag}] ${s.text}${s.done ? '(已完成)' : ''}`)
+    .join('；');
+}
+
+function renderSchedule() {
+  scheduleItems.sort((a, b) => a.time.localeCompare(b.time));
+  els.scheduleList.innerHTML = '';
+
+  if (scheduleItems.length === 0) {
+    els.scheduleList.innerHTML = '<li class="muted" style="padding:12px 6px;text-align:center;">尚未新增行程，請在上方輸入時間與內容！</li>';
+  } else {
+    for (const item of scheduleItems) {
+      const li = document.createElement('li');
+      li.className = `schedule-item ${item.done ? 'done' : ''}`;
+      li.innerHTML = `
+        <div class="schedule-item-left">
+          <input type="checkbox" class="schedule-check" data-toggle-sched="${item.id}" ${item.done ? 'checked' : ''} />
+          <span class="schedule-time">${escapeHtml(item.time)}</span>
+          <span class="schedule-tag">${escapeHtml(item.tag || '個人')}</span>
+          <span class="schedule-text" title="${escapeHtml(item.text)}">${escapeHtml(item.text)}</span>
+        </div>
+        <button class="sched-del-btn" data-del-sched="${item.id}" title="刪除此行程">✕</button>
+      `;
+      els.scheduleList.appendChild(li);
+    }
+  }
+
+  const pending = scheduleItems.filter((s) => !s.done).length;
+  els.scheduleCount.textContent = `共 ${scheduleItems.length} 項（尚餘 ${pending} 項未完成）`;
+}
+
+document.getElementById('schedule-add-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const timeEl = document.getElementById('sched-time-input');
+  const tagEl = document.getElementById('sched-tag-input');
+  const textEl = document.getElementById('sched-text-input');
+  const text = textEl.value.trim();
+  if (!text) return;
+
+  scheduleItems.push({
+    id: `s-${Date.now()}`,
+    time: timeEl.value || '09:00',
+    tag: tagEl.value || '個人',
+    text,
+    done: false,
+  });
+  saveScheduleItems(scheduleItems);
+  textEl.value = '';
+  renderSchedule();
+  showAIToast(`📅 已新增行程：${timeEl.value} ${text}`);
+});
+
+els.scheduleList.addEventListener('change', (e) => {
+  const cb = e.target.closest('input[data-toggle-sched]');
+  if (!cb) return;
+  const item = scheduleItems.find((s) => s.id === cb.dataset.toggleSched);
+  if (item) {
+    item.done = cb.checked;
+    saveScheduleItems(scheduleItems);
+    renderSchedule();
+  }
+});
+
+els.scheduleList.addEventListener('click', (e) => {
+  const del = e.target.closest('button[data-del-sched]');
+  if (!del) return;
+  scheduleItems = scheduleItems.filter((s) => s.id !== del.dataset.delSched);
+  saveScheduleItems(scheduleItems);
+  renderSchedule();
+});
+
+document.getElementById('btn-clear-done-sched').addEventListener('click', () => {
+  scheduleItems = scheduleItems.filter((s) => !s.done);
+  saveScheduleItems(scheduleItems);
+  renderSchedule();
+});
+
+renderSchedule();
+
+// ===== 3. Vision, Face Recognition & AR Engine =====
+const vision = new VisionAREngine({
+  videoEl: els.webcamVideo,
+  canvasEl: els.mirrorCanvas,
+  onMetrics: ({ brightness, complexion, tracker }) => {
+    const t = tracker ? ` ・ ${tracker}` : '';
+    els.visionMetrics.textContent = `光照 ${brightness}% ・ ${complexion}${t}`;
+  },
+  onProfileRecognized: (profile, confidence, isManual) => {
+    const isStranger = profile.id === 'stranger';
+    const pctText = confidence ? ` ${confidence}%` : '';
+    const manualTag = isManual ? '・手動鎖定' : '';
+    els.recognizedUser.textContent = isStranger
+      ? '⚠️ 未知訪客 (未註冊)'
+      : `已辨識：${profile.name} (${profile.role})${pctText}${manualTag}`;
+
+    const dot = document.getElementById('face-status-dot');
+    if (dot) {
+      dot.style.background = isStranger ? '#fb7185' : '#34d399';
+      dot.style.boxShadow = isStranger ? '0 0 8px #fb7185' : '0 0 8px #34d399';
+    }
+    document.getElementById('btn-resume-auto-face')?.classList.toggle('hidden', !vision.manualProfileLock);
+    renderFaceProfiles();
+  },
+  onRecogStatus: ({ text }) => {
+    const statusEl = document.getElementById('face-model-status');
+    if (statusEl && text) statusEl.textContent = text;
+    if (!document.getElementById('win-face').classList.contains('hidden')) {
+      renderFaceProfiles();
+    }
+  },
+  onCameraStatus: (ok) => {
+    els.cameraFallbackBanner.classList.toggle('hidden', ok);
+  },
+});
+vision.init();
+
+// ===== 4. AI Style Studio =====
+const studio = new AIStyleStudio({
+  sourceCanvas: document.getElementById('studio-source-canvas'),
+  resultCanvas: document.getElementById('studio-result-canvas'),
+  resultImg: document.getElementById('studio-result-img'),
+  loadingEl: document.getElementById('studio-loading'),
+  commentaryEl: document.getElementById('studio-commentary'),
+});
+
+// ===== 5. Media Player =====
+const mediaPlayer = new MirrorMediaPlayer({
+  visualizerCanvas: document.getElementById('audio-visualizer'),
+  videoEl: document.getElementById('media-video-player'),
+  titleEl: document.getElementById('media-track-title'),
+  subEl: document.getElementById('media-track-sub'),
+  playBtn: document.getElementById('btn-media-play'),
+  volumeEl: document.getElementById('media-volume'),
+});
+
+function syncMediaDockIndicator() {
+  const mediaDock = document.querySelector('.dock-item[data-toggle-window="win-media"]');
+  if (mediaDock) mediaDock.classList.toggle('playing-bg', mediaPlayer.isPlaying);
+}
+
+// ===== 6. Voice Recognition + TTS + Gemini AI Engine =====
+const micBtn = document.getElementById('btn-voice-mic');
+const micLabel = document.getElementById('mic-label');
+
+const voiceAI = new VoiceAIEngine({
+  onListeningChange: (listening, err) => {
+    micBtn.classList.toggle('listening', listening);
+    micLabel.textContent = listening ? '聆聽中...' : '點擊說話';
+    if (err && err !== 'no-speech' && err !== 'aborted') {
+      showAIToast(`麥克風狀態：${err}（您也可以直接輸入文字指令）`);
+    }
+  },
+  onTranscript: (text) => {
+    document.getElementById('ai-chat-input').value = text;
+    submitAICommand(text);
+  },
+  onReply: (reply, actions, warning) => {
+    showAIToast(warning ? `${reply}（${warning}）` : reply);
+    executeMirrorActions(actions);
+  },
+});
+voiceAI.ttsRate = config.ttsRate;
+
+async function submitAICommand(prompt) {
+  const clean = (prompt || '').trim();
+  if (!clean) return;
+  showAIToast(`✨ 思考中：「${clean}」...`);
+  await voiceAI.askAI({
+    prompt: clean,
+    provider: config.aiProvider,
+    apiKey: config.aiKey,
+    model: config.geminiModel,
+    context: {
+      userName: vision.activeProfile?.name || '主人',
+      weather: weatherSummary,
+      scheduleSummary: getScheduleSummaryForAI(),
+      hubMode: config.hubMode,
+    },
+  });
+}
+
+async function executeMirrorActions(actions = []) {
+  for (const act of actions) {
+    if (act.type === 'iot_scene') {
+      await updateIoT({ scene: act.scene });
+    } else if (act.type === 'iot_toggle') {
+      await updateIoT({ deviceId: act.deviceId, on: act.on });
+    } else if (act.type === 'iot_climate') {
+      await updateIoT({ deviceId: act.deviceId, on: act.on, temp: act.temp });
+    } else if (act.type === 'ar_mode') {
+      setARModeUI(act.mode);
+    } else if (act.type === 'filter_mode') {
+      setFilterModeUI(act.mode);
+    } else if (act.type === 'media') {
+      if (act.command === 'play') mediaPlayer.play();
+      if (act.command === 'pause') mediaPlayer.pause();
+      if (act.command === 'next') mediaPlayer.next();
+      syncMediaDockIndicator();
+    } else if (act.type === 'open_window' && act.windowId) {
+      openWindow(act.windowId);
+    } else if (act.type === 'take_snapshot') {
+      takeMirrorSnapshot();
+    }
+  }
+}
+
+// ===== 7. IoT State Sync (Backend REST/SSE + Automatic Static HTTPS Client Mode) =====
+let backendAvailable = false;
+
+function applyIoTUpdateLocally(payload) {
+  if (!iotState || !iotState.livingLight) iotState = loadLocalIoTState();
+  if (payload.scene) {
+    if (payload.scene === 'away') {
+      iotState.livingLight.on = false;
+      iotState.ac.on = false;
+      iotState.fan.on = false;
+      iotState.curtain.on = false;
+      iotState.lock.on = true;
+    } else if (payload.scene === 'home') {
+      iotState.livingLight.on = true;
+      iotState.ac.on = true;
+      iotState.ac.temp = 24;
+      iotState.purifier.on = true;
+      iotState.curtain.on = true;
+    } else if (payload.scene === 'sleep') {
+      iotState.livingLight.on = false;
+      iotState.curtain.on = false;
+      iotState.ac.on = true;
+      iotState.ac.temp = 26;
+      iotState.lock.on = true;
+    } else if (payload.scene === 'focus') {
+      iotState.livingLight.on = true;
+      iotState.ac.on = true;
+      iotState.ac.temp = 23;
+      iotState.purifier.on = true;
+      iotState.fan.on = true;
+    }
+  } else if (payload.deviceId && iotState[payload.deviceId]) {
+    const dev = iotState[payload.deviceId];
+    if (typeof payload.on === 'boolean') dev.on = payload.on;
+    if (typeof payload.temp === 'number') dev.temp = Math.max(16, Math.min(30, payload.temp));
+  }
+  saveLocalIoTState(iotState);
+  renderIoT();
+}
+
+async function loadServerState() {
+  iotState = loadLocalIoTState();
+  renderIoT();
+  try {
+    const resp = await fetch('/api/state');
+    if (resp.ok && (resp.headers.get('content-type') || '').includes('application/json')) {
+      const data = await resp.json();
+      backendAvailable = true;
+      iotState = data.iot || iotState;
+      hasServerGeminiKey = Boolean(data.hasServerGeminiKey);
+      renderIoT();
+      applyConfigToUI();
+      connectSSE();
+    }
+  } catch (_) {
+    // Pure static HTTPS hosting mode (Netlify / Vercel / GitHub Pages)
+    backendAvailable = false;
+  }
+}
+
+function connectSSE() {
+  if (!backendAvailable) return;
+  try {
+    const es = new EventSource('/api/events');
+    es.addEventListener('iot_updated', (ev) => {
+      iotState = JSON.parse(ev.data);
+      renderIoT();
+    });
+  } catch (_) {}
+}
+
+async function updateIoT(payload) {
+  if (backendAvailable) {
+    try {
+      const resp = await fetch('/api/iot/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, iotWebhookUrl: config.iotWebhookUrl }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok) {
+          iotState = data.iot;
+          saveLocalIoTState(iotState);
+          renderIoT();
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+  applyIoTUpdateLocally(payload);
+}
+
+function renderIoT() {
+  els.iotGrid.innerHTML = '';
+  let totalWatts = 0;
+
+  for (const dev of Object.values(iotState)) {
+    if (dev.on) totalWatts += dev.watts || 0;
+    const card = document.createElement('div');
+    card.className = `iot-card ${dev.on ? 'on' : ''}`;
+    const statusText = dev.type === 'lock'
+      ? (dev.on ? '已上鎖' : '已解鎖')
+      : dev.type === 'climate'
+        ? (dev.on ? `${dev.temp}°C` : '已關閉')
+        : (dev.on ? '開啟中' : '已關閉');
+
+    card.innerHTML = `
+      <div class="iot-card-top">
+        <span>${dev.icon}</span>
+        <span class="iot-state-dot"></span>
+      </div>
+      <div class="iot-name">${dev.name}</div>
+      <div class="iot-sub">
+        <span>${statusText}</span>
+        ${dev.type === 'climate' ? `<span class="temp-mini"><button data-delta="-1">-</button><button data-delta="1">+</button></span>` : `<span>${dev.on ? `${dev.watts}W` : '0W'}</span>`}
+      </div>
+    `;
+
+    card.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-delta]');
+      if (btn) {
+        e.stopPropagation();
+        const delta = parseInt(btn.dataset.delta, 10);
+        updateIoT({ deviceId: dev.id, on: true, temp: (dev.temp || 24) + delta });
+        return;
+      }
+      updateIoT({ deviceId: dev.id, on: !dev.on });
+    });
+
+    els.iotGrid.appendChild(card);
+  }
+  els.iotWatts.textContent = `${totalWatts}W`;
+}
+
+// ===== 8. Config, Gemini Status & Hub Mode =====
+function applyConfigToUI() {
+  const isCompany = config.hubMode === 'e-company';
+  document.body.classList.toggle('mode-ecompany', isCompany);
+  document.body.classList.toggle('mode-efamily', !isCompany);
+  els.hubModePill.textContent = isCompany ? 'e-Company' : 'e-Family';
+  els.iotTitle.textContent = isCompany ? '🏢 智慧辦公 IoT 中控' : '🔌 智慧家電 IoT 中控';
+
+  const hasKey = Boolean((config.aiKey && config.aiKey.trim()) || (config.aiProvider === 'gemini' && hasServerGeminiKey));
+  const providerLabels = {
+    local: '智慧魔鏡 AI',
+    gemini: hasKey ? `✨ ${config.geminiModel}` : '智慧魔鏡 AI',
+    openai: hasKey ? 'ChatGPT' : '智慧魔鏡 AI',
+    claude: hasKey ? 'Claude' : '智慧魔鏡 AI',
+    grok: hasKey ? 'Grok' : '智慧魔鏡 AI',
+  };
+  els.aiProviderBadge.textContent = providerLabels[config.aiProvider] || '智慧魔鏡 AI';
+
+  const voiceStatusBtn = document.getElementById('btn-voice-gemini-status');
+  if (voiceStatusBtn) {
+    voiceStatusBtn.textContent = config.aiProvider === 'local'
+      ? '✨ 內建智慧 AI（免金鑰）'
+      : hasKey
+        ? `✅ 已連 ${config.geminiModel}`
+        : '⚙️ AI 設定';
+  }
+  const keyInput = document.getElementById('cfg-ai-key');
+  if (keyInput && hasServerGeminiKey && !config.aiKey) {
+    keyInput.placeholder = '✅ 後端 .env 已設定您的 Gemini Key（留空直接使用，或輸入新 Key 覆蓋）';
+  }
+
+  els.mirrorCanvas.style.opacity = String(config.mirrorOpacity);
+  voiceAI.ttsRate = config.ttsRate;
+
+  document.getElementById('cfg-ai-provider').value = config.aiProvider;
+  document.getElementById('cfg-gemini-model').value = config.geminiModel || 'gemini-2.5-flash';
+  document.getElementById('cfg-ai-key').value = config.aiKey;
+  document.getElementById('cfg-sd-url').value = config.sdUrl;
+  document.getElementById('cfg-iot-webhook').value = config.iotWebhookUrl;
+  document.getElementById('cfg-mirror-opacity').value = config.mirrorOpacity;
+  document.getElementById('cfg-tts-rate').value = config.ttsRate;
+}
+
+// Test Gemini Connection button in Settings
+document.getElementById('btn-test-gemini').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-test-gemini');
+  const fb = document.getElementById('gemini-test-feedback');
+  const key = document.getElementById('cfg-ai-key').value.trim();
+  const model = document.getElementById('cfg-gemini-model').value;
+
+  if (!key && !hasServerGeminiKey) {
+    fb.textContent = '⚠️ 請先貼上您的 Gemini API Key 再測試連線。';
+    fb.classList.add('error');
+    fb.classList.remove('hidden');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = '⏳ 測試中...';
+  fb.classList.remove('error', 'hidden');
+  fb.textContent = `⏳ 正在連線至 Google Gemini (${model})...`;
+
+  try {
+    const resp = await fetch('/api/ai/test-gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey: key, model }),
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      const actualModel = data.model || model;
+      fb.classList.remove('error');
+      fb.textContent = `✅ Gemini (${actualModel}) 連線成功！回覆：「${data.reply}」`;
+      // Auto-save working Gemini key & discovered model right away
+      config.aiProvider = 'gemini';
+      config.geminiModel = actualModel;
+      config.aiKey = key;
+      saveConfig(config);
+      applyConfigToUI();
+    } else {
+      fb.classList.add('error');
+      fb.textContent = `❌ 連線失敗：${data.error}`;
+    }
+  } catch (err) {
+    fb.classList.add('error');
+    fb.textContent = `❌ 測試請求錯誤：${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🧪 測試連線';
+  }
+});
+
+// ===== 9. AR & Image Processing Controls =====
+function setARModeUI(mode) {
+  vision.setARMode(mode);
+  document.querySelectorAll('#ar-controls .chip-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.ar === mode);
+  });
+}
+
+function setFilterModeUI(mode) {
+  vision.setFilterMode(mode);
+  document.querySelectorAll('#filter-controls .chip-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === mode);
+  });
+}
+
+document.getElementById('ar-controls').addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip-btn');
+  if (!btn) return;
+  setARModeUI(btn.dataset.ar);
+});
+
+document.getElementById('filter-controls').addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip-btn');
+  if (!btn) return;
+  setFilterModeUI(btn.dataset.filter);
+});
+
+// ===== 10. Snapshot =====
+function takeMirrorSnapshot() {
+  lastSnapshotDataUrl = vision.captureSnapshotDataUrl();
+  els.snapshotThumb.src = lastSnapshotDataUrl;
+  els.btnSnapDownload.href = lastSnapshotDataUrl;
+  els.snapshotToast.classList.remove('hidden');
+}
+
+document.getElementById('btn-snapshot').addEventListener('click', takeMirrorSnapshot);
+document.getElementById('btn-close-toast').addEventListener('click', () => {
+  els.snapshotToast.classList.add('hidden');
+});
+document.getElementById('btn-snap-to-studio').addEventListener('click', () => {
+  els.snapshotToast.classList.add('hidden');
+  openWindow('win-studio');
+});
+
+// ===== 11. Face Profiles Window =====
+function showEnrollFeedback(msg, isError = false) {
+  const el = document.getElementById('enroll-feedback');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+  el.classList.remove('hidden');
+}
+
+function renderFaceProfiles() {
+  const list = document.getElementById('face-profiles-list');
+  if (!list) return;
+  list.innerHTML = '';
+
+  document.getElementById('btn-resume-auto-face')?.classList.toggle('hidden', !vision.manualProfileLock);
+
+  for (const p of vision.profiles) {
+    const isActive = vision.activeProfile?.id === p.id;
+    const sampleCount = Array.isArray(p.descriptors) ? p.descriptors.length : 0;
+    const liveScore = vision.lastMatchScores?.[p.id];
+    const scoreText = liveScore
+      ? `即時相似度：${liveScore.pct}%（距離 ${liveScore.dist}）`
+      : sampleCount > 0
+        ? `已建 ${sampleCount} 組 128維特徵`
+        : '尚未建檔（請拍照或上傳照片）';
+
+    const card = document.createElement('div');
+    card.className = `profile-card ${isActive ? 'active' : ''}`;
+    const avatarHtml = p.thumbnail
+      ? `<img class="profile-avatar" src="${p.thumbnail}" alt="${escapeHtml(p.name)}" />`
+      : `<div class="profile-avatar">${p.avatarEmoji || '👤'}</div>`;
+    card.innerHTML = `
+      <div class="profile-card-top">
+        ${avatarHtml}
+        <div style="min-width:0">
+          <div style="font-size:0.84rem;font-weight:700">${escapeHtml(p.name)}</div>
+          <div style="font-size:0.7rem;color:#93a8c3">${escapeHtml(p.role)}</div>
+          <div class="match-score-bar">${escapeHtml(scoreText)}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="mini-btn" data-select="${p.id}" style="flex:1">${isActive ? '✓ 使用中' : '手動切換'}</button>
+        <button class="mini-btn" data-delete="${p.id}">刪除</button>
+      </div>
+    `;
+    list.appendChild(card);
+  }
+}
+
+document.getElementById('face-profiles-list').addEventListener('click', (e) => {
+  const sel = e.target.closest('button[data-select]');
+  if (sel) {
+    vision.selectProfileById(sel.dataset.select);
+    showAIToast(`已手動切換為「${vision.activeProfile.name}」（如需恢復即時 AI 比對，請按「恢復自動辨識」）。`);
+    voiceAI.speak(`歡迎回來，${vision.activeProfile.name}`);
+    renderFaceProfiles();
+    return;
+  }
+  const del = e.target.closest('button[data-delete]');
+  if (del) {
+    vision.deleteProfileById(del.dataset.delete);
+    renderFaceProfiles();
+  }
+});
+
+document.getElementById('btn-resume-auto-face').addEventListener('click', () => {
+  vision.resumeAutoRecognition();
+  showEnrollFeedback('🔄 已恢復 128維神經網路即時自動辨識！');
+  renderFaceProfiles();
+});
+
+document.getElementById('btn-enroll-face').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-enroll-face');
+  const nameInput = document.getElementById('enroll-name');
+  const roleSelect = document.getElementById('enroll-role');
+  btn.disabled = true;
+  btn.textContent = '⏳ 擷取特徵中...';
+  try {
+    const { profile, updated, sampleCount } = await vision.enrollFromCamera(nameInput.value, roleSelect.value);
+    nameInput.value = '';
+    renderFaceProfiles();
+    const msg = updated
+      ? `✅ 已為「${profile.name}」新增第 ${sampleCount} 組 128維臉部樣本！`
+      : `✅ 已建立「${profile.name}」的 128維神經網路臉部特徵！`;
+    showEnrollFeedback(msg, false);
+    showAIToast(msg);
+    voiceAI.speak(`已成功註冊 ${profile.name} 的臉部資料。`);
+  } catch (err) {
+    showEnrollFeedback(`⚠️ ${err.message}`, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📸 擷取目前鏡頭臉部註冊';
+  }
+});
+
+document.getElementById('enroll-photo-input').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  const nameInput = document.getElementById('enroll-name');
+  const roleSelect = document.getElementById('enroll-role');
+  showEnrollFeedback('⏳ 正在分析照片並提取 128維人臉特徵向量...', false);
+  try {
+    const { profile, updated, sampleCount } = await vision.enrollFromImageFile(file, nameInput.value, roleSelect.value);
+    nameInput.value = '';
+    renderFaceProfiles();
+    const msg = updated
+      ? `✅ 已從照片為「${profile.name}」新增第 ${sampleCount} 組臉部特徵！`
+      : `✅ 已從照片成功註冊「${profile.name}」的 128維臉部特徵！`;
+    showEnrollFeedback(msg, false);
+    showAIToast(msg);
+    voiceAI.speak(`已透過照片成功註冊 ${profile.name} 的臉部資料。`);
+  } catch (err) {
+    showEnrollFeedback(`⚠️ ${err.message}`, true);
+  }
+});
+
+// ===== 12. AI Studio Window =====
+let selectedStudioStyle = 'cyberpunk';
+
+document.getElementById('btn-studio-capture').addEventListener('click', () => {
+  studio.captureFromMirror(els.mirrorCanvas);
+});
+
+document.getElementById('studio-presets').addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip-btn');
+  if (!btn) return;
+  selectedStudioStyle = btn.dataset.style;
+  document.getElementById('studio-prompt').value = btn.dataset.prompt;
+  document.querySelectorAll('#studio-presets .chip-btn').forEach((b) => b.classList.toggle('active', b === btn));
+});
+
+document.getElementById('btn-studio-generate').addEventListener('click', async () => {
+  const engine = document.getElementById('studio-engine').value;
+  const prompt = document.getElementById('studio-prompt').value;
+  await studio.generate({
+    engine,
+    style: selectedStudioStyle,
+    prompt,
+    sdUrl: config.sdUrl,
+    apiKey: config.aiKey,
+  });
+});
+
+document.getElementById('btn-studio-download').addEventListener('click', () => {
+  if (!studio.lastResultDataUrl) return;
+  const a = document.createElement('a');
+  a.href = studio.lastResultDataUrl;
+  a.download = `aura-mirror-${selectedStudioStyle}.png`;
+  a.click();
+});
+
+// ===== 13. System Dock Controls, Voice, Media & Settings =====
+document.getElementById('btn-toggle-hub').addEventListener('click', () => {
+  config.hubMode = config.hubMode === 'e-family' ? 'e-company' : 'e-family';
+  saveConfig(config);
+  applyConfigToUI();
+  showAIToast(config.hubMode === 'e-company'
+    ? '已切換至「e-Company 智慧企業模式」'
+    : '已切換至「e-Family 智慧家庭模式」');
+});
+
+document.getElementById('btn-camera-toggle').addEventListener('click', (e) => {
+  const isPureBlack = document.body.classList.toggle('pure-mirror-mode');
+  e.currentTarget.classList.toggle('active', !isPureBlack);
+  e.currentTarget.textContent = isPureBlack ? '🪞' : '📷';
+});
+
+document.getElementById('btn-toggle-facebox').addEventListener('click', (e) => {
+  vision.showFaceBox = !vision.showFaceBox;
+  e.currentTarget.classList.toggle('active', vision.showFaceBox);
+});
+
+document.getElementById('btn-retry-camera').addEventListener('click', () => vision.startCamera());
+
+document.getElementById('btn-fullscreen').addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+
+document.querySelectorAll('.scene-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    updateIoT({ scene: btn.dataset.scene });
+    const labels = { home: '回家模式', away: '出門模式', focus: '專注工作模式', sleep: '睡眠模式' };
+    showAIToast(`已一鍵啟動「${labels[btn.dataset.scene]}」。`);
+  });
+});
+
+micBtn.addEventListener('click', () => voiceAI.toggleListening());
+
+document.getElementById('ai-chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('ai-chat-input');
+  const val = input.value.trim();
+  if (!val) return;
+  input.value = '';
+  submitAICommand(val);
+});
+
+document.querySelectorAll('#win-voice .prompt-pill').forEach((btn) => {
+  btn.addEventListener('click', () => submitAICommand(btn.dataset.prompt));
+});
+
+document.getElementById('btn-tts-toggle').addEventListener('click', (e) => {
+  voiceAI.ttsEnabled = !voiceAI.ttsEnabled;
+  e.currentTarget.classList.toggle('active', voiceAI.ttsEnabled);
+  e.currentTarget.textContent = voiceAI.ttsEnabled ? '🔊' : '🔇';
+});
+
+document.getElementById('btn-media-play').addEventListener('click', () => {
+  mediaPlayer.togglePlay();
+  syncMediaDockIndicator();
+});
+document.getElementById('btn-media-next').addEventListener('click', () => {
+  mediaPlayer.next();
+  syncMediaDockIndicator();
+});
+document.getElementById('btn-media-prev').addEventListener('click', () => {
+  mediaPlayer.prev();
+  syncMediaDockIndicator();
+});
+document.getElementById('media-volume').addEventListener('input', (e) => mediaPlayer.setVolume(e.target.value));
+document.getElementById('media-file-input').addEventListener('change', (e) => {
+  if (e.target.files?.length) {
+    mediaPlayer.addLocalFiles(e.target.files);
+    syncMediaDockIndicator();
+  }
+});
+
+document.getElementById('btn-save-settings').addEventListener('click', () => {
+  config.aiProvider = document.getElementById('cfg-ai-provider').value;
+  config.geminiModel = document.getElementById('cfg-gemini-model').value;
+  config.aiKey = document.getElementById('cfg-ai-key').value.trim();
+  config.sdUrl = document.getElementById('cfg-sd-url').value.trim() || 'http://127.0.0.1:7860';
+  config.iotWebhookUrl = document.getElementById('cfg-iot-webhook').value.trim();
+  config.mirrorOpacity = parseFloat(document.getElementById('cfg-mirror-opacity').value);
+  config.ttsRate = parseFloat(document.getElementById('cfg-tts-rate').value);
+  saveConfig(config);
+  applyConfigToUI();
+  closeWindow('win-settings');
+  showAIToast('✅ Gemini 與系統設定已套用並儲存！');
+});
+
+// Initialize clean desktop wallpaper
+applyConfigToUI();
+renderFaceProfiles();
+loadServerState();
+syncDockStates();
