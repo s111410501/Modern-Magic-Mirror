@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AI 體感切水果：經典挑戰</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js" crossorigin="anonymous"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0a0e1a;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #game-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 30%, #111827 0%, #0a0e1a 85%);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    #webcam-video {
+      position: fixed;
+      top: -9999px;
+      left: -9999px;
+      width: 320px;
+      height: 240px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .panel-card {
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .neon-title {
+      background: linear-gradient(90deg, #22d3ee 0%, #34d399 50%, #fb7185 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  </style>
+</head>
+<body class="text-slate-100">
+  <div id="game-container">
+    <video id="webcam-video" playsinline autoplay muted></video>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top HUD Bar -->
+    <div class="pointer-events-none absolute top-0 left-0 right-0 p-3 sm:p-4 flex items-start justify-between gap-2 z-20">
+      <!-- Top-Left: Back & Score -->
+      <div class="flex items-center gap-2.5 pointer-events-auto">
+        <button id="btn-back-lobby" type="button" class="hidden panel-card hover:bg-slate-800 active:scale-95 transition rounded-full px-3.5 py-2 text-xs font-semibold text-slate-200 cursor-pointer flex items-center gap-1.5 shadow-lg">
+          <span>←</span>
+          <span>返回</span>
+        </button>
+
+        <div id="hud-score-card" class="hidden panel-card rounded-2xl px-4 py-2 shadow-lg">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">SCORE 分數</div>
+          <div class="text-2xl sm:text-3xl font-black text-amber-400 tabular-nums leading-tight" id="hud-score">0</div>
+          <div class="text-[11px] text-slate-400 font-semibold">BEST 最高分: <span id="hud-best" class="text-amber-300">0</span></div>
+        </div>
+
+        <div id="hud-combo-box" class="hidden panel-card rounded-2xl px-3.5 py-2 shadow-lg">
+          <div class="text-[10px] uppercase tracking-wider text-amber-300 font-bold">COMBO</div>
+          <div id="hud-combo" class="text-xl sm:text-2xl font-black text-amber-400 tabular-nums">x1</div>
+        </div>
+      </div>
+
+      <!-- Top-Center: Countdown Timer -->
+      <div id="hud-center-wrap" class="hidden pointer-events-none">
+        <div class="panel-card rounded-full px-5 py-2 flex items-center gap-2 shadow-lg border border-amber-400/30">
+          <span class="text-base">⏱️</span>
+          <span id="hud-timer" class="text-xl sm:text-2xl font-black text-amber-400 tabular-nums">1:00</span>
+        </div>
+      </div>
+
+      <!-- Top-Right: Controls -->
+      <div class="flex items-center gap-1.5 pointer-events-auto">
+        <button id="btn-cam-opacity" type="button" title="切換鏡頭背景透明度" class="hidden panel-card hover:bg-slate-800 active:scale-95 transition rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-200 cursor-pointer">
+          📷 半透明
+        </button>
+        <button id="btn-mute" type="button" title="音效開關" class="panel-card hover:bg-slate-800 active:scale-95 transition rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-200 cursor-pointer">
+          🔊
+        </button>
+        <button id="btn-pause" type="button" title="暫停 / 繼續" class="hidden panel-card hover:bg-slate-800 active:scale-95 transition rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-200 cursor-pointer">
+          ⏸
+        </button>
+        <button id="btn-fullscreen" type="button" title="全螢幕切換" class="panel-card hover:bg-slate-800 active:scale-95 transition rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-200 cursor-pointer">
+          ⛶
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Status Pill -->
+    <div class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
+      <div class="panel-card rounded-full px-4 py-1 text-[11px] font-medium text-slate-300 flex items-center gap-2 shadow-lg whitespace-nowrap">
+        <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="status-text">準備就緒</span>
+      </div>
+    </div>
+
+    <!-- LOBBY SCREEN (Classic Challenge Only) -->
+    <div id="lobby-screen" class="absolute inset-0 z-10 flex items-center justify-center p-4 overflow-y-auto">
+      <div class="panel-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-emerald-400/35">
+        <div class="h-1.5 w-full bg-gradient-to-r from-emerald-400 to-teal-500"></div>
+        <div class="p-6 sm:p-7 text-center">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-bold mb-3">
+            🍉 經典挑戰模式
+          </div>
+          <h1 class="neon-title text-3xl sm:text-4xl font-black tracking-tight mb-2">
+            AI 體感切水果 × 握拳格擋
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
+            限時內盡情揮刀切水果衝高分！漏切不會輸，只有<strong class="text-rose-400">切到炸彈</strong>才會結束；握拳可格擋飛鏢賺取額外加分。
+          </p>
+
+          <!-- Rules Summary -->
+          <div class="grid grid-cols-3 gap-2 mb-5 text-left">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5">
+              <div class="text-xl mb-0.5">🖐️</div>
+              <div class="text-[11px] font-bold text-emerald-300">揮手切果</div>
+              <div class="text-[10px] text-slate-400">漏切不扣分</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5">
+              <div class="text-xl mb-0.5">✊</div>
+              <div class="text-[11px] font-bold text-cyan-300">握拳格擋</div>
+              <div class="text-[10px] text-slate-400">反彈飛鏢 +300</div>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-2.5">
+              <div class="text-xl mb-0.5">💣</div>
+              <div class="text-[11px] font-bold text-rose-400">閃避炸彈</div>
+              <div class="text-[10px] text-slate-400">切到直接結束</div>
+            </div>
+          </div>
+
+          <!-- Input & Time Selectors -->
+          <div class="space-y-2.5 mb-5 text-left">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-300">操作方式</span>
+              <select id="select-input-mode" class="bg-slate-800 text-cyan-300 text-xs font-bold rounded-xl px-2.5 py-1.5 border border-slate-700 focus:outline-none cursor-pointer">
+                <option value="webcam">📷 體感模式 (攝影機)</option>
+                <option value="mouse">🖱️ 觸控 / 滑鼠 (免攝影機)</option>
+              </select>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-300">挑戰時間</span>
+              <select id="select-time-limit" class="bg-slate-800 text-amber-300 text-xs font-bold rounded-xl px-2.5 py-1.5 border border-slate-700 focus:outline-none cursor-pointer">
+                <option value="60">⏱️ 60 秒</option>
+                <option value="90">⏱️ 90 秒</option>
+                <option value="120">⏱️ 120 秒</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Error Banner -->
+          <div id="lobby-error" class="hidden mb-4 rounded-xl bg-rose-500/15 border border-rose-500/40 px-3.5 py-2.5 text-xs text-rose-200 text-left leading-relaxed"></div>
+
+          <button id="btn-start-classic" type="button" class="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.98] transition text-slate-950 font-black py-3.5 px-5 rounded-2xl shadow-lg shadow-emerald-500/25 cursor-pointer text-base">
+            開始經典挑戰 ▶
+          </button>
+
+          <p class="text-[11px] text-slate-400 mt-3">
+            滑鼠試玩：移動切水果，按住 <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-200">空白鍵</kbd> 或 <kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-200">右鍵</kbd> 握拳格擋
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAME OVER MODAL -->
+    <div id="gameover-modal" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80">
+      <div class="panel-card w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-emerald-400/40 text-center">
+        <h2 class="text-3xl font-black tracking-tight text-white mb-1">挑戰結束</h2>
+        <p id="gameover-reason" class="text-sm font-bold text-amber-400 mb-5">時間到！</p>
+
+        <div class="grid grid-cols-2 gap-3 mb-6 text-left">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">最終得分</div>
+            <div id="stat-final-score" class="text-2xl font-black text-amber-400 tabular-nums">0</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">歷史最高</div>
+            <div id="stat-best-score" class="text-2xl font-black text-emerald-400 tabular-nums">0</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">最高連擊</div>
+            <div id="stat-max-combo" class="text-lg font-black text-white tabular-nums">x1</div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[11px] text-slate-400">完美握拳格擋</div>
+            <div id="stat-parries" class="text-lg font-black text-cyan-400 tabular-nums">0</div>
+          </div>
+        </div>
+
+        <div class="flex gap-3">
+          <button id="btn-retry" type="button" class="flex-1 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.98] transition text-slate-950 font-black py-3 px-4 rounded-2xl cursor-pointer">
+            再來一局 🔥
+          </button>
+          <button id="btn-home" type="button" class="flex-1 bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-slate-200 font-semibold py-3 px-4 rounded-2xl border border-slate-700 cursor-pointer">
+            返回主頁 🏠
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('game-canvas');
+      const ctx = canvas.getContext('2d', { alpha: true });
+      const videoEl = document.getElementById('webcam-video');
+
+      const lobbyScreen = document.getElementById('lobby-screen');
+      const lobbyError = document.getElementById('lobby-error');
+      const selectInputMode = document.getElementById('select-input-mode');
+      const selectTimeLimit = document.getElementById('select-time-limit');
+      const btnStartClassic = document.getElementById('btn-start-classic');
+
+      const gameoverModal = document.getElementById('gameover-modal');
+      const gameoverReason = document.getElementById('gameover-reason');
+      const statFinalScore = document.getElementById('stat-final-score');
+      const statBestScore = document.getElementById('stat-best-score');
+      const statMaxCombo = document.getElementById('stat-max-combo');
+      const statParries = document.getElementById('stat-parries');
+
+      const btnBackLobby = document.getElementById('btn-back-lobby');
+      const btnRetry = document.getElementById('btn-retry');
+      const btnHome = document.getElementById('btn-home');
+      const btnMute = document.getElementById('btn-mute');
+      const btnPause = document.getElementById('btn-pause');
+      const btnCamOpacity = document.getElementById('btn-cam-opacity');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+
+      const hudScoreCard = document.getElementById('hud-score-card');
+      const hudScore = document.getElementById('hud-score');
+      const hudBest = document.getElementById('hud-best');
+      const hudComboBox = document.getElementById('hud-combo-box');
+      const hudCombo = document.getElementById('hud-combo');
+      const hudCenterWrap = document.getElementById('hud-center-wrap');
+      const hudTimer = document.getElementById('hud-timer');
+      const statusDot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+
+      // Lightweight Audio Synthesizer
+      const AudioFX = {
+        ctx: null,
+        muted: false,
+        init() {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        playSlice(combo = 1) {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(340 + Math.min(combo, 10) * 45, now);
+          osc.frequency.exponentialRampToValueAtTime(820 + Math.min(combo, 10) * 50, now + 0.08);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        },
+        playParry() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          [880, 1318.5].forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            gain.gain.setValueAtTime(0.16 / (idx + 1), now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.29);
+          });
+        },
+        playBomb() {
+          if (this.muted || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(150, now);
+          osc.frequency.exponentialRampToValueAtTime(38, now + 0.35);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.36);
+        }
+      };
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let animId = null;
+      let lastTime = 0;
+
+      const state = {
+        screen: 'lobby',
+        inputType: 'webcam',
+        timeLimit: 60,
+        timeLeft: 60,
+        lastDisplayedSec: -1,
+        score: 0,
+        bestScore: 0,
+        combo: 0,
+        maxCombo: 0,
+        comboTimer: 0,
+        parries: 0,
+        elapsed: 0,
+        spawnTimer: 0,
+        projectileTimer: 2.5,
+        shakeTime: 0,
+        flashAlpha: 0,
+        flashColor: '#22d3ee',
+        hitStop: 0,
+        camOpacityMode: 1
+      };
+
+      try {
+        const b = localStorage.getItem('classic_fruit_best');
+        if (b) state.bestScore = parseInt(b, 10) || 0;
+      } catch (e) {}
+
+      const fruits = [];
+      const halves = [];
+      const projectiles = [];
+      const particles = [];
+      const floatingTexts = [];
+
+      const hand = {
+        detected: false,
+        x: width / 2,
+        y: height / 2,
+        prevX: width / 2,
+        prevY: height / 2,
+        speed: 0,
+        isFist: false,
+        fistFrames: 0,
+        openFrames: 0,
+        landmarks: null,
+        trail: []
+      };
+
+      const pointer = {
+        x: width / 2,
+        y: height / 2,
+        fistKey: false,
+        rightMouse: false
+      };
+
+      let mpHands = null;
+      let mpStream = null;
+      let mpBusy = false;
+      let webcamReady = false;
+      let lastMpTime = 0;
+
+      const FRUIT_TYPES = [
+        { color: '#ef4444', rind: '#991b1b', leaf: '#22c55e', radius: 34, score: 100 },
+        { color: '#f97316', rind: '#c2410c', leaf: '#4ade80', radius: 32, score: 100 },
+        { color: '#84cc16', rind: '#65a30d', leaf: '#16a34a', radius: 30, score: 120 },
+        { color: '#6366f1', rind: '#3730a3', leaf: '#34d399', radius: 28, score: 130 },
+        { color: '#facc15', rind: '#ca8a04', leaf: '#fef08a', radius: 35, score: 200 }
+      ];
+
+      function resizeCanvas() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // Release camera cleanly when embedded window is closed
+      window.addEventListener('pagehide', () => {
+        if (mpStream) {
+          mpStream.getTracks().forEach((t) => t.stop());
+          mpStream = null;
+        }
+      });
+
+      function updateScoreHUD() {
+        hudScore.textContent = state.score.toLocaleString();
+        hudBest.textContent = state.bestScore.toLocaleString();
+        if (state.combo >= 2) {
+          hudCombo.textContent = 'x' + state.combo;
+          hudComboBox.classList.remove('hidden');
+        } else {
+          hudComboBox.classList.add('hidden');
+        }
+      }
+
+      function updateTimerHUD(force) {
+        const sec = Math.max(0, Math.ceil(state.timeLeft));
+        if (!force && sec === state.lastDisplayedSec) return;
+        state.lastDisplayedSec = sec;
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        hudTimer.textContent = m + ':' + (s < 10 ? '0' + s : s);
+        if (sec <= 10) {
+          hudTimer.classList.remove('text-amber-400');
+          hudTimer.classList.add('text-rose-400');
+        } else {
+          hudTimer.classList.add('text-amber-400');
+          hudTimer.classList.remove('text-rose-400');
+        }
+      }
+
+      function setStatus(text, colorClass) {
+        statusText.textContent = text;
+        statusDot.className = 'w-2 h-2 rounded-full ' + colorClass;
+      }
+
+      function goLobby() {
+        state.screen = 'lobby';
+        lobbyScreen.classList.remove('hidden');
+        gameoverModal.classList.add('hidden');
+        btnBackLobby.classList.add('hidden');
+        hudScoreCard.classList.add('hidden');
+        hudComboBox.classList.add('hidden');
+        hudCenterWrap.classList.add('hidden');
+        btnPause.classList.add('hidden');
+        btnCamOpacity.classList.add('hidden');
+        setStatus('準備就緒', 'bg-emerald-400');
+      }
+
+      function startGame(inputType) {
+        AudioFX.init();
+        state.inputType = inputType;
+        state.screen = 'playing';
+        state.timeLimit = parseInt(selectTimeLimit.value, 10) || 60;
+        state.timeLeft = state.timeLimit;
+        state.lastDisplayedSec = -1;
+        state.score = 0;
+        state.combo = 0;
+        state.maxCombo = 0;
+        state.comboTimer = 0;
+        state.parries = 0;
+        state.elapsed = 0;
+        state.spawnTimer = 0.35;
+        state.projectileTimer = 2.4;
+        state.shakeTime = 0;
+        state.flashAlpha = 0;
+        state.hitStop = 0;
+
+        fruits.length = 0;
+        halves.length = 0;
+        projectiles.length = 0;
+        particles.length = 0;
+        floatingTexts.length = 0;
+        hand.trail.length = 0;
+
+        lobbyScreen.classList.add('hidden');
+        lobbyError.classList.add('hidden');
+        gameoverModal.classList.add('hidden');
+        btnBackLobby.classList.remove('hidden');
+        hudScoreCard.classList.remove('hidden');
+        hudCenterWrap.classList.remove('hidden');
+        btnPause.classList.remove('hidden');
+        btnPause.textContent = '⏸';
+
+        if (inputType === 'webcam') {
+          btnCamOpacity.classList.remove('hidden');
+          setStatus('體感模式：揮手切水果 · 握拳格擋飛鏢 · 閃避炸彈', 'bg-emerald-400');
+        } else {
+          btnCamOpacity.classList.add('hidden');
+          hand.detected = true;
+          setStatus('滑鼠試玩：移動切水果 · 按住空白鍵或右鍵握拳格擋', 'bg-cyan-400');
+        }
+
+        updateScoreHUD();
+        updateTimerHUD(true);
+      }
+
+      function endGame(reasonText, isBomb) {
+        state.screen = 'gameover';
+        btnPause.classList.add('hidden');
+        if (state.score > state.bestScore) {
+          state.bestScore = state.score;
+          try {
+            localStorage.setItem('classic_fruit_best', String(state.bestScore));
+          } catch (e) {}
+        }
+        updateScoreHUD();
+
+        gameoverReason.textContent = reasonText;
+        gameoverReason.className = isBomb ? 'text-sm font-bold text-rose-400 mb-5' : 'text-sm font-bold text-emerald-400 mb-5';
+        statFinalScore.textContent = state.score.toLocaleString();
+        statBestScore.textContent = state.bestScore.toLocaleString();
+        statMaxCombo.textContent = 'x' + Math.max(1, state.maxCombo);
+        statParries.textContent = String(state.parries);
+
+        gameoverModal.classList.remove('hidden');
+        setStatus('挑戰結束', isBomb ? 'bg-rose-400' : 'bg-amber-400');
+      }
+
+      function spawnFruitWave() {
+        const count = Math.min(4, 1 + Math.floor(Math.random() * 3));
+        for (let i = 0; i < count; i++) {
+          const isBomb = state.elapsed > 2.5 && Math.random() < Math.min(0.22, 0.12 + state.elapsed * 0.0015);
+          const margin = Math.min(100, width * 0.14);
+          const x = margin + Math.random() * (width - margin * 2);
+          const y = height + 45 + i * 22;
+          const targetX = width * 0.25 + Math.random() * (width * 0.5);
+          const vy = -(Math.sqrt(2 * 960 * (height * (0.62 + Math.random() * 0.2))));
+          const vx = (targetX - x) * (0.45 + Math.random() * 0.35);
+
+          if (isBomb) {
+            fruits.push({
+              kind: 'bomb',
+              x, y, vx, vy,
+              radius: 33,
+              rot: Math.random() * Math.PI * 2,
+              vRot: (Math.random() - 0.5) * 4,
+              sliced: false
+            });
+          } else {
+            const tpl = FRUIT_TYPES[Math.floor(Math.random() * FRUIT_TYPES.length)];
+            fruits.push({
+              kind: 'fruit',
+              tpl,
+              x, y, vx, vy,
+              radius: tpl.radius,
+              rot: Math.random() * Math.PI * 2,
+              vRot: (Math.random() - 0.5) * 5,
+              sliced: false
+            });
+          }
+        }
+      }
+
+      function spawnProjectile() {
+        const fromLeft = Math.random() < 0.5;
+        const startX = fromLeft ? -40 : width + 40;
+        const startY = height * (0.22 + Math.random() * 0.48);
+        const targetX = fromLeft ? width + 60 : -60;
+        const targetY = height * (0.25 + Math.random() * 0.45);
+        const dx = targetX - startX;
+        const dy = targetY - startY;
+        const dist = Math.hypot(dx, dy) || 1;
+        const speed = Math.min(480, 260 + state.elapsed * 3);
+
+        projectiles.push({
+          x: startX,
+          y: startY,
+          vx: (dx / dist) * speed,
+          vy: (dy / dist) * speed,
+          radius: 26,
+          rot: 0,
+          reflected: false,
+          life: 6
+        });
+      }
+
+      function addFloatingText(x, y, text, color) {
+        if (floatingTexts.length > 20) floatingTexts.shift();
+        floatingTexts.push({ x, y, text, color, vy: -75, life: 0.75, maxLife: 0.75 });
+      }
+
+      function spawnParticles(x, y, color, count = 10, speedScale = 1) {
+        if (particles.length > 90) return;
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = (80 + Math.random() * 220) * speedScale;
+          particles.push({
+            x, y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 40,
+            radius: 3 + Math.random() * 4,
+            color,
+            life: 0.4 + Math.random() * 0.25,
+            maxLife: 0.65
+          });
+        }
+      }
+
+      function distPointToSegment(cx, cy, ax, ay, bx, by) {
+        const abx = bx - ax;
+        const aby = by - ay;
+        const lenSq = abx * abx + aby * aby;
+        if (lenSq === 0) return Math.hypot(cx - ax, cy - ay);
+        let t = ((cx - ax) * abx + (cy - ay) * aby) / lenSq;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(cx - (ax + t * abx), cy - (ay + t * aby));
+      }
+
+      function evaluateFist(lm) {
+        const wrist = lm[0];
+        const pairs = [[5, 8], [9, 12], [13, 16], [17, 20]];
+        let curled = 0;
+        for (let i = 0; i < pairs.length; i++) {
+          const mcp = lm[pairs[i][0]];
+          const tip = lm[pairs[i][1]];
+          const dMcp = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
+          const dTip = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+          if (dTip < dMcp * 1.18) curled++;
+        }
+        return curled >= 3;
+      }
+
+      function updateInput(dt) {
+        if (state.inputType === 'mouse') {
+          hand.detected = true;
+          hand.prevX = hand.x;
+          hand.prevY = hand.y;
+          hand.x += (pointer.x - hand.x) * 0.6;
+          hand.y += (pointer.y - hand.y) * 0.6;
+          hand.isFist = pointer.fistKey || pointer.rightMouse;
+        } else if (!hand.detected) {
+          hand.trail.length = 0;
+          return;
+        }
+
+        const dx = hand.x - hand.prevX;
+        const dy = hand.y - hand.prevY;
+        const dist = Math.hypot(dx, dy);
+        hand.speed = dt > 0 ? dist / dt : 0;
+
+        if (state.inputType === 'webcam') {
+          hand.prevX = hand.x;
+          hand.prevY = hand.y;
+        }
+
+        if (!hand.isFist && dist > 3) {
+          hand.trail.push({ x: hand.x, y: hand.y, life: 0.14 });
+          if (hand.trail.length > 10) hand.trail.shift();
+        } else if (hand.isFist) {
+          hand.trail.length = 0;
+        }
+
+        for (let i = hand.trail.length - 1; i >= 0; i--) {
+          hand.trail[i].life -= dt;
+          if (hand.trail[i].life <= 0) hand.trail.splice(i, 1);
+        }
+      }
+
+      function updateGame(dt) {
+        if (state.hitStop > 0) {
+          state.hitStop -= dt;
+          return;
+        }
+
+        state.elapsed += dt;
+        state.timeLeft -= dt;
+        updateTimerHUD(false);
+
+        if (state.timeLeft <= 0) {
+          state.timeLeft = 0;
+          updateTimerHUD(true);
+          endGame('時間到！挑戰完成 ⏱️', false);
+          return;
+        }
+
+        if (state.shakeTime > 0) state.shakeTime -= dt;
+        if (state.flashAlpha > 0) state.flashAlpha = Math.max(0, state.flashAlpha - dt * 3);
+
+        if (state.combo > 0) {
+          state.comboTimer -= dt;
+          if (state.comboTimer <= 0) {
+            state.combo = 0;
+            updateScoreHUD();
+          }
+        }
+
+        state.spawnTimer -= dt;
+        if (state.spawnTimer <= 0) {
+          spawnFruitWave();
+          state.spawnTimer = Math.max(0.85, 1.65 - state.elapsed * 0.01);
+        }
+
+        state.projectileTimer -= dt;
+        if (state.projectileTimer <= 0) {
+          spawnProjectile();
+          state.projectileTimer = Math.max(2.0, 3.6 - state.elapsed * 0.015);
+        }
+
+        const canSlice = hand.detected && !hand.isFist && hand.speed > 160;
+        const segAx = hand.trail.length >= 2 ? hand.trail[hand.trail.length - 2].x : hand.prevX;
+        const segAy = hand.trail.length >= 2 ? hand.trail[hand.trail.length - 2].y : hand.prevY;
+
+        const gravity = 960;
+        for (let i = fruits.length - 1; i >= 0; i--) {
+          const f = fruits[i];
+          f.x += f.vx * dt;
+          f.y += f.vy * dt;
+          f.vy += gravity * dt;
+          f.rot += f.vRot * dt;
+
+          if (canSlice && !f.sliced) {
+            const d = distPointToSegment(f.x, f.y, segAx, segAy, hand.x, hand.y);
+            if (d <= f.radius + 15) {
+              f.sliced = true;
+              if (f.kind === 'bomb') {
+                AudioFX.playBomb();
+                state.shakeTime = 0.35;
+                state.flashAlpha = 0.45;
+                state.flashColor = '#ef4444';
+                spawnParticles(f.x, f.y, '#ef4444', 20, 1.5);
+                fruits.splice(i, 1);
+                endGame('切到炸彈！💥', true);
+                return;
+              } else {
+                state.combo += 1;
+                state.maxCombo = Math.max(state.maxCombo, state.combo);
+                state.comboTimer = 1.4;
+                const gained = f.tpl.score * Math.min(5, state.combo);
+                state.score += gained;
+                AudioFX.playSlice(state.combo);
+                spawnParticles(f.x, f.y, f.tpl.color, 10, 1.0);
+                addFloatingText(f.x, f.y - 10, '+' + gained, '#4ade80');
+
+                for (let side = -1; side <= 1; side += 2) {
+                  halves.push({
+                    tpl: f.tpl,
+                    x: f.x,
+                    y: f.y,
+                    vx: f.vx + side * 110,
+                    vy: f.vy - 50,
+                    rot: f.rot,
+                    vRot: side * 4,
+                    side
+                  });
+                }
+                fruits.splice(i, 1);
+                updateScoreHUD();
+                continue;
+              }
+            }
+          }
+
+          if (f.y > height + 95) {
+            fruits.splice(i, 1);
+          }
+        }
+
+        for (let i = halves.length - 1; i >= 0; i--) {
+          const h = halves[i];
+          h.x += h.vx * dt;
+          h.y += h.vy * dt;
+          h.vy += gravity * dt;
+          h.rot += h.vRot * dt;
+          if (h.y > height + 100) halves.splice(i, 1);
+        }
+
+        const shieldRadius = 68;
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+          const p = projectiles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.rot += (p.reflected ? 18 : 10) * dt;
+          p.life -= dt;
+
+          if (!p.reflected && hand.detected && hand.isFist) {
+            const d = Math.hypot(p.x - hand.x, p.y - hand.y);
+            if (d <= shieldRadius + p.radius) {
+              p.reflected = true;
+              p.vx = -p.vx * 1.7;
+              p.vy = -p.vy * 1.7;
+              state.parries += 1;
+              state.combo += 1;
+              state.maxCombo = Math.max(state.maxCombo, state.combo);
+              state.comboTimer = 1.8;
+              const parryScore = 300 * Math.min(5, state.combo);
+              state.score += parryScore;
+              state.hitStop = 0.04;
+              state.flashAlpha = 0.25;
+              state.flashColor = '#22d3ee';
+              AudioFX.playParry();
+              spawnParticles(p.x, p.y, '#22d3ee', 14, 1.3);
+              addFloatingText(p.x, p.y - 20, '⚡ 格擋 +' + parryScore, '#22d3ee');
+              updateScoreHUD();
+              continue;
+            }
+          }
+
+          if (p.reflected) {
+            for (let j = fruits.length - 1; j >= 0; j--) {
+              const f = fruits[j];
+              if (f.kind === 'fruit' && Math.hypot(p.x - f.x, p.y - f.y) < p.radius + f.radius + 16) {
+                state.score += f.tpl.score * 2;
+                spawnParticles(f.x, f.y, f.tpl.color, 10, 1.1);
+                addFloatingText(f.x, f.y, '反彈 +' + f.tpl.score * 2, '#facc15');
+                fruits.splice(j, 1);
+                updateScoreHUD();
+              }
+            }
+          }
+
+          if (p.x < -80 || p.x > width + 80 || p.y < -80 || p.y > height + 80 || p.life <= 0) {
+            projectiles.splice(i, 1);
+          }
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vy += 420 * dt;
+          pt.life -= dt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+          const ft = floatingTexts[i];
+          ft.y += ft.vy * dt;
+          ft.life -= dt;
+          if (ft.life <= 0) floatingTexts.splice(i, 1);
+        }
+      }
+
+      function drawVectorFruit(tpl, radius, isHalf, side) {
+        ctx.save();
+        if (isHalf) {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, side > 0 ? -Math.PI / 2 : Math.PI / 2, side > 0 ? Math.PI / 2 : (Math.PI * 3) / 2);
+          ctx.closePath();
+          ctx.fillStyle = tpl.color;
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = tpl.rind;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.fillStyle = tpl.color;
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = tpl.rind;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.ellipse(-radius * 0.32, -radius * 0.32, radius * 0.28, radius * 0.14, -Math.PI / 4, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.ellipse(radius * 0.2, -radius * 0.95, radius * 0.32, radius * 0.14, -0.4, 0, Math.PI * 2);
+          ctx.fillStyle = tpl.leaf;
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+
+        if (state.shakeTime > 0) {
+          const mag = state.shakeTime * 18;
+          ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+        }
+
+        ctx.clearRect(0, 0, width, height);
+
+        if (state.screen === 'playing' && state.inputType === 'webcam' && webcamReady && videoEl.readyState >= 2 && state.camOpacityMode > 0) {
+          const alpha = state.camOpacityMode === 1 ? 0.22 : 0.55;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(width, 0);
+          ctx.scale(-1, 1);
+          const vw = videoEl.videoWidth || 480;
+          const vh = videoEl.videoHeight || 360;
+          const scale = Math.max(width / vw, height / vh);
+          const dw = vw * scale;
+          const dh = vh * scale;
+          ctx.drawImage(videoEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
+          ctx.restore();
+        }
+
+        if (state.screen !== 'playing' && state.screen !== 'paused') {
+          ctx.restore();
+          return;
+        }
+
+        if (state.inputType === 'webcam' && hand.detected && hand.landmarks) {
+          ctx.save();
+          ctx.fillStyle = hand.isFist ? '#22d3ee' : '#34d399';
+          const lm = hand.landmarks;
+          for (let i = 0; i < lm.length; i++) {
+            ctx.beginPath();
+            ctx.arc((1 - lm[i].x) * width, lm[i].y * height, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        halves.forEach((h) => {
+          ctx.save();
+          ctx.translate(h.x, h.y);
+          ctx.rotate(h.rot);
+          drawVectorFruit(h.tpl, h.tpl.radius, true, h.side);
+          ctx.restore();
+        });
+
+        fruits.forEach((f) => {
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.rot);
+          if (f.kind === 'bomb') {
+            ctx.beginPath();
+            ctx.arc(0, 0, f.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#1e293b';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#ef4444';
+            ctx.stroke();
+            ctx.font = '28px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('💣', 0, 2);
+          } else {
+            drawVectorFruit(f.tpl, f.radius, false, 0);
+          }
+          ctx.restore();
+        });
+
+        projectiles.forEach((p) => {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius + 7, 0, Math.PI * 2);
+          ctx.fillStyle = p.reflected ? 'rgba(34, 211, 238, 0.25)' : 'rgba(244, 63, 94, 0.25)';
+          ctx.fill();
+          ctx.rotate(p.rot);
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2;
+            ctx.lineTo(Math.cos(a) * p.radius, Math.sin(a) * p.radius);
+            ctx.lineTo(Math.cos(a + 0.45) * (p.radius * 0.35), Math.sin(a + 0.45) * (p.radius * 0.35));
+          }
+          ctx.closePath();
+          ctx.fillStyle = p.reflected ? '#22d3ee' : '#f43f5e';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        particles.forEach((pt) => {
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        if (hand.trail.length >= 2) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let i = 1; i < hand.trail.length; i++) {
+            const p0 = hand.trail[i - 1];
+            const p1 = hand.trail[i];
+            const t = i / hand.trail.length;
+            ctx.strokeStyle = `rgba(52, 211, 153, ${t * 0.9})`;
+            ctx.lineWidth = 4 + t * 12;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        if (hand.detected && state.screen === 'playing') {
+          ctx.save();
+          if (hand.isFist) {
+            const pulse = 66;
+            ctx.beginPath();
+            ctx.arc(hand.x, hand.y, pulse, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(34, 211, 238, 0.22)';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#22d3ee';
+            ctx.stroke();
+            ctx.font = 'bold 13px Inter, sans-serif';
+            ctx.fillStyle = '#cffafe';
+            ctx.textAlign = 'center';
+            ctx.fillText('✊ 格擋護盾', hand.x, hand.y - pulse - 10);
+          } else {
+            ctx.beginPath();
+            ctx.arc(hand.x, hand.y, 9, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#34d399';
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        floatingTexts.forEach((ft) => {
+          ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+          ctx.font = '900 20px Inter, sans-serif';
+          ctx.fillStyle = ft.color;
+          ctx.textAlign = 'center';
+          ctx.fillText(ft.text, ft.x, ft.y);
+        });
+        ctx.globalAlpha = 1;
+
+        if (state.flashAlpha > 0) {
+          ctx.globalAlpha = state.flashAlpha;
+          ctx.fillStyle = state.flashColor;
+          ctx.fillRect(0, 0, width, height);
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.restore();
+      }
+
+      function loop(ts) {
+        if (!lastTime) lastTime = ts;
+        const dt = Math.min(0.05, (ts - lastTime) / 1000);
+        lastTime = ts;
+
+        if (state.screen === 'playing') {
+          updateInput(dt);
+          updateGame(dt);
+        }
+        render();
+
+        if (state.screen === 'playing' && state.inputType === 'webcam' && webcamReady && mpHands && !mpBusy && videoEl.readyState >= 2 && (ts - lastMpTime >= 33)) {
+          lastMpTime = ts;
+          mpBusy = true;
+          mpHands.send({ image: videoEl }).catch(() => { mpBusy = false; });
+        }
+
+        animId = requestAnimationFrame(loop);
+      }
+
+      async function launchClassic() {
+        const chosenInput = selectInputMode.value;
+        lobbyError.classList.add('hidden');
+
+        if (chosenInput === 'mouse') {
+          startGame('mouse');
+          return;
+        }
+
+        btnStartClassic.disabled = true;
+        btnStartClassic.textContent = '正在啟動攝影機...';
+        setStatus('正在啟動攝影機與輕量手勢模型...', 'bg-amber-400');
+
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error('目前瀏覽器或預覽環境不支援攝影機存取，請改選「觸控 / 滑鼠」。');
+          }
+
+          if (!mpStream) {
+            mpStream = await navigator.mediaDevices.getUserMedia({
+              video: { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: 'user' },
+              audio: false
+            });
+            videoEl.srcObject = mpStream;
+            await videoEl.play();
+          }
+
+          if (!mpHands) {
+            if (typeof window.Hands === 'undefined') {
+              throw new Error('手勢辨識模型載入失敗，請確認網路連線，或改選「觸控 / 滑鼠」。');
+            }
+            mpHands = new window.Hands({
+              locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/${file}`
+            });
+            mpHands.setOptions({
+              maxNumHands: 1,
+              modelComplexity: 0,
+              minDetectionConfidence: 0.6,
+              minTrackingConfidence: 0.55
+            });
+            mpHands.onResults((results) => {
+              mpBusy = false;
+              const lms = results.multiHandLandmarks || [];
+              if (lms.length > 0) {
+                const lm = lms[0];
+                hand.detected = true;
+                hand.landmarks = lm;
+                const rawX = (1 - lm[9].x) * width;
+                const rawY = lm[9].y * height;
+                hand.x += (rawX - hand.x) * 0.6;
+                hand.y += (rawY - hand.y) * 0.6;
+
+                const fistNow = evaluateFist(lm);
+                if (fistNow) {
+                  hand.fistFrames = Math.min(4, hand.fistFrames + 1);
+                  hand.openFrames = 0;
+                  if (hand.fistFrames >= 2) hand.isFist = true;
+                } else {
+                  hand.openFrames = Math.min(4, hand.openFrames + 1);
+                  hand.fistFrames = 0;
+                  if (hand.openFrames >= 2) hand.isFist = false;
+                }
+              } else {
+                hand.detected = false;
+                hand.landmarks = null;
+              }
+            });
+          }
+
+          webcamReady = true;
+          btnStartClassic.disabled = false;
+          btnStartClassic.textContent = '開始經典挑戰 ▶';
+          startGame('webcam');
+        } catch (err) {
+          btnStartClassic.disabled = false;
+          btnStartClassic.textContent = '開始經典挑戰 ▶';
+          setStatus('攝影機啟動失敗', 'bg-rose-400');
+          lobbyError.textContent = '⚠️ 無法啟動攝影機：' + (err.message || '權限被拒絕或環境不支援') + '。你可以將操作方式改為「觸控 / 滑鼠」直接試玩！';
+          lobbyError.classList.remove('hidden');
+        }
+      }
+
+      btnStartClassic.addEventListener('click', launchClassic);
+      btnBackLobby.addEventListener('click', goLobby);
+      btnHome.addEventListener('click', goLobby);
+      btnRetry.addEventListener('click', () => startGame(state.inputType));
+
+      btnMute.addEventListener('click', () => {
+        AudioFX.init();
+        AudioFX.muted = !AudioFX.muted;
+        btnMute.textContent = AudioFX.muted ? '🔇' : '🔊';
+      });
+
+      btnCamOpacity.addEventListener('click', () => {
+        state.camOpacityMode = (state.camOpacityMode + 1) % 3;
+        const labels = ['📷 隱藏', '📷 半透明', '📷 清晰'];
+        btnCamOpacity.textContent = labels[state.camOpacityMode];
+      });
+
+      btnPause.addEventListener('click', () => {
+        if (state.screen === 'playing') {
+          state.screen = 'paused';
+          btnPause.textContent = '▶';
+          setStatus('遊戲暫停中', 'bg-amber-400');
+        } else if (state.screen === 'paused') {
+          state.screen = 'playing';
+          lastTime = performance.now();
+          btnPause.textContent = '⏸';
+          setStatus(
+            state.inputType === 'webcam' ? '體感模式：揮手切水果 · 握拳格擋飛鏢 · 閃避炸彈' : '滑鼠試玩：移動切水果 · 按住空白鍵或右鍵握拳格擋',
+            state.inputType === 'webcam' ? 'bg-emerald-400' : 'bg-cyan-400'
+          );
+        }
+      });
+
+      btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+          document.exitFullscreen().catch(() => {});
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+      });
+      canvas.addEventListener('pointerdown', (e) => {
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        if (e.button === 2) pointer.rightMouse = true;
+      });
+      canvas.addEventListener('pointerup', (e) => {
+        if (e.button === 2) pointer.rightMouse = false;
+      });
+      canvas.addEventListener('contextmenu', (e) => {
+        if (state.screen === 'playing') e.preventDefault();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          pointer.fistKey = true;
+          if (state.screen === 'playing') e.preventDefault();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space') pointer.fistKey = false;
+      });
+
+      window.onload = () => {
+        if (animId) cancelAnimationFrame(animId);
+        animId = requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>

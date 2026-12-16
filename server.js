@@ -215,6 +215,10 @@ function parseMirrorIntentsAndFallback(prompt, context = {}) {
     actions.push({ type: 'take_snapshot' });
     return { reply: '喀嚓！已拍下目前魔鏡畫面。', actions };
   }
+  if (text.includes('切水果') || text.includes('切西瓜') || text.includes('遊戲') || lower.includes('game')) {
+    actions.push({ type: 'open_window', windowId: 'win-game' });
+    return { reply: '已為您開啟「AI 體感切水果」遊戲視窗！按右上角 □ 可以放大滿版遊玩喔！', actions };
+  }
   if (text.includes('新聞') || lower.includes('news')) {
     const cat = text.includes('國際') || lower.includes('world') ? 'world' : text.includes('科技') ? 'tech' : 'domestic';
     actions.push({ type: 'open_news', category: cat });

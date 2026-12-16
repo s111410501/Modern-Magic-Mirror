@@ -79,7 +79,11 @@
         <span class="window-title">🌤️ 智慧天氣預報</span>
         <div class="win-header-right">
           <button id="btn-weather-refresh" class="mini-btn" title="重新整理目前城市天氣">↻ 更新</button>
-          <button class="win-close-btn" data-close-window="win-weather" title="關閉視窗">✕</button>
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-weather" title="縮小至工作列">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-weather" title="放大／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-weather" title="關閉視窗">✕</button>
+          </div>
         </div>
       </header>
       <div class="window-body weather-app-body">
@@ -173,7 +177,11 @@
         <span class="window-title">📰 國內／國際即時新聞</span>
         <div class="win-header-right">
           <button id="btn-news-refresh" class="mini-btn" title="重新整理最新新聞">↻ 更新</button>
-          <button class="win-close-btn" data-close-window="win-news" title="關閉視窗">✕</button>
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-news" title="縮小至工作列">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-news" title="放大／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-news" title="關閉視窗">✕</button>
+          </div>
         </div>
       </header>
       <div class="window-body news-window-body">
@@ -201,11 +209,32 @@
       </div>
     </section>
 
+    <!-- WINDOW 1C: AI Motion Fruit Slicing Game -->
+    <section id="win-game" class="desktop-window hidden" data-pos="center" style="width: min(920px, 92vw); height: min(620px, 78vh);">
+      <header class="window-header">
+        <span class="window-title">🍉 AI 體感切水果 × 握拳格擋</span>
+        <div class="win-header-right">
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-game" title="縮小至工作列（保留遊戲進度）">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-game" title="放大滿版遊玩／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-game" title="關閉遊戲並釋放鏡頭">✕</button>
+          </div>
+        </div>
+      </header>
+      <div class="window-body game-window-body">
+        <iframe id="fruit-game-frame" class="game-iframe" title="AI 體感切水果遊戲" allow="camera; microphone; fullscreen"></iframe>
+      </div>
+    </section>
+
     <!-- WINDOW 2: AR & Image Processing Filters -->
     <section id="win-ar" class="desktop-window hidden" data-pos="left" style="width: 268px; max-height: 70vh;">
       <header class="window-header">
         <span class="window-title">🕶️ AR 穿戴與影像濾鏡</span>
-        <button class="win-close-btn" data-close-window="win-ar" title="關閉視窗">✕</button>
+        <div class="win-controls">
+          <button class="win-ctrl-btn" data-min-window="win-ar" title="縮小至工作列">—</button>
+          <button class="win-ctrl-btn" data-max-window="win-ar" title="放大／還原">□</button>
+          <button class="win-ctrl-btn close" data-close-window="win-ar" title="關閉視窗">✕</button>
+        </div>
       </header>
       <div class="window-body">
         <div class="dock-section">
@@ -245,7 +274,11 @@
         <span class="window-title">🎙️ 智慧魔鏡 AI 語音助理</span>
         <div class="win-header-right">
           <button id="btn-voice-gemini-status" class="mini-btn" data-open-window="win-settings">✨ 內建智慧引擎</button>
-          <button class="win-close-btn" data-close-window="win-voice" title="關閉視窗">✕</button>
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-voice" title="縮小至工作列">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-voice" title="放大／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-voice" title="關閉視窗">✕</button>
+          </div>
         </div>
       </header>
       <div class="window-body">
@@ -277,7 +310,11 @@
         <span id="schedule-title" class="window-title">📅 我的手動行程表</span>
         <div class="win-header-right">
           <span id="hub-mode-pill" class="pill-tag">e-Family</span>
-          <button class="win-close-btn" data-close-window="win-schedule" title="關閉視窗">✕</button>
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-schedule" title="縮小至工作列">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-schedule" title="放大／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-schedule" title="關閉視窗">✕</button>
+          </div>
         </div>
       </header>
       <div class="window-body">
@@ -315,7 +352,11 @@
         <span id="iot-title" class="window-title">🔌 智慧家電 IoT 中控</span>
         <div class="win-header-right">
           <span id="iot-watts" class="watt-badge">0W</span>
-          <button class="win-close-btn" data-close-window="win-iot" title="關閉視窗">✕</button>
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-iot" title="縮小至工作列">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-iot" title="放大／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-iot" title="關閉視窗">✕</button>
+          </div>
         </div>
       </header>
       <div class="window-body">
@@ -341,7 +382,11 @@
             📂 載入本機檔
             <input id="media-file-input" type="file" accept="audio/*,video/*" multiple hidden />
           </label>
-          <button class="win-close-btn" data-close-window="win-media" title="關閉視窗（音樂可於背景續播）">✕</button>
+          <div class="win-controls">
+            <button class="win-ctrl-btn" data-min-window="win-media" title="縮小至工作列（音樂可於背景續播）">—</button>
+            <button class="win-ctrl-btn" data-max-window="win-media" title="放大／還原">□</button>
+            <button class="win-ctrl-btn close" data-close-window="win-media" title="關閉視窗">✕</button>
+          </div>
         </div>
       </header>
       <div class="window-body">
@@ -368,7 +413,11 @@
     <section id="win-studio" class="desktop-window hidden" data-pos="center" style="width: min(860px, 94vw); max-height: 82vh;">
       <header class="window-header">
         <span class="window-title">🎨 AI 魔鏡造型生圖室（Stable Diffusion / DALL-E / 內建風格）</span>
-        <button class="win-close-btn" data-close-window="win-studio" title="關閉視窗">✕</button>
+        <div class="win-controls">
+          <button class="win-ctrl-btn" data-min-window="win-studio" title="縮小至工作列">—</button>
+          <button class="win-ctrl-btn" data-max-window="win-studio" title="放大／還原">□</button>
+          <button class="win-ctrl-btn close" data-close-window="win-studio" title="關閉視窗">✕</button>
+        </div>
       </header>
       <div class="window-body">
         <div class="studio-layout">
@@ -414,7 +463,11 @@
     <section id="win-face" class="desktop-window hidden" data-pos="center" style="width: min(600px, 92vw); max-height: 80vh;">
       <header class="window-header">
         <span class="window-title">👤 128維深度學習臉部辨識（Face Recognition）</span>
-        <button class="win-close-btn" data-close-window="win-face" title="關閉視窗">✕</button>
+        <div class="win-controls">
+          <button class="win-ctrl-btn" data-min-window="win-face" title="縮小至工作列">—</button>
+          <button class="win-ctrl-btn" data-max-window="win-face" title="放大／還原">□</button>
+          <button class="win-ctrl-btn close" data-close-window="win-face" title="關閉視窗">✕</button>
+        </div>
       </header>
       <div class="window-body">
         <div class="face-status-bar">
@@ -448,8 +501,12 @@
     <!-- WINDOW 9: Gemini & System Settings -->
     <section id="win-settings" class="desktop-window hidden" data-pos="center" style="width: min(620px, 92vw); max-height: 82vh;">
       <header class="window-header">
-        <span class="window-title">⚙️ Gemini AI 串接與系統設定</span>
-        <button class="win-close-btn" data-close-window="win-settings" title="關閉視窗">✕</button>
+        <span class="window-title">⚙️ AI 引擎與系統設定</span>
+        <div class="win-controls">
+          <button class="win-ctrl-btn" data-min-window="win-settings" title="縮小至工作列">—</button>
+          <button class="win-ctrl-btn" data-max-window="win-settings" title="放大／還原">□</button>
+          <button class="win-ctrl-btn close" data-close-window="win-settings" title="關閉視窗">✕</button>
+        </div>
       </header>
       <div class="window-body">
         <!-- Prominent Gemini Connection Card -->
@@ -529,6 +586,11 @@
       <button class="dock-item" data-toggle-window="win-news" title="開啟／關閉 國內與國際即時新聞">
         <span class="dock-icon">📰</span>
         <span class="dock-label">新聞</span>
+        <span class="dock-dot"></span>
+      </button>
+      <button class="dock-item" data-toggle-window="win-game" title="開啟／關閉 AI 體感切水果遊戲">
+        <span class="dock-icon">🍉</span>
+        <span class="dock-label">切水果</span>
         <span class="dock-dot"></span>
       </button>
       <button class="dock-item" data-toggle-window="win-voice" title="開啟／關閉 智慧魔鏡 AI 語音助理">

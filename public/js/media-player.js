@@ -1,36 +1,41 @@
-// MP3 / Video Media Player + Built-in Web Audio Ambient Synthesizer & Visualizer
+// MP3 / Video Media Player + Audible Melodic Web Audio Synthesizer & Visualizer
 
 const BUILTIN_TRACKS = [
   {
     id: 'synth-lofi',
+    mood: 'relax',
     title: 'Chill Mirror Lo-Fi (內建)',
-    sub: 'Web Audio 溫暖和弦氛圍',
+    sub: '溫暖放鬆 Lo-Fi 旋律 ・ Web Audio',
     kind: 'synth',
     chords: [
       [261.63, 329.63, 392.0, 493.88], // Cmaj7
       [220.0, 261.63, 329.63, 392.0],  // Am7
       [174.61, 220.0, 261.63, 329.63], // Fmaj7
-      [196.0, 246.94, 293.66, 349.23], // G7
+      [196.0, 246.94, 293.66, 392.0],  // G6
     ],
-    tempoMs: 2600,
+    melody: [523.25, 659.25, 587.33, 493.88, 440.0, 523.25, 392.0, 440.0],
+    stepMs: 520,
   },
   {
     id: 'synth-morning',
+    mood: 'happy',
     title: 'Morning Glass Breeze (內建)',
-    sub: '晨間清亮鋼琴音景',
+    sub: '輕快晨間鋼琴旋律 ・ Web Audio',
     kind: 'synth',
     chords: [
       [293.66, 369.99, 440.0, 554.37], // Dmaj7
       [246.94, 293.66, 369.99, 440.0], // Bm7
       [196.0, 246.94, 293.66, 369.99], // Gmaj7
-      [220.0, 277.18, 329.63, 392.0],  // A7
+      [220.0, 277.18, 329.63, 440.0],  // A
     ],
-    tempoMs: 2200,
+    melody: [587.33, 659.25, 739.99, 880.0, 739.99, 659.25, 587.33, 440.0],
+    stepMs: 420,
   },
   {
     id: 'synth-cyber',
-    title: 'Neon Reflection Pad (內建)',
-    sub: '未來感低頻電子氛圍',
+    mood: 'focus',
+    title: 'Neon Reflection Synth (內建)',
+    sub: '賽博電子專注節奏 ・ Web Audio',
     kind: 'synth',
     chords: [
       [164.81, 246.94, 329.63, 392.0],
@@ -38,7 +43,8 @@ const BUILTIN_TRACKS = [
       [130.81, 196.0, 261.63, 329.63],
       [146.83, 220.0, 293.66, 369.99],
     ],
-    tempoMs: 3000,
+    melody: [329.63, 392.0, 493.88, 659.25, 587.33, 493.88, 392.0, 440.0],
+    stepMs: 380,
   },
 ];
 
@@ -55,7 +61,7 @@ export class MirrorMediaPlayer {
     this.playlist = [...BUILTIN_TRACKS];
     this.index = 0;
     this.isPlaying = false;
-    this.volume = parseFloat(volumeEl.value || '0.6');
+    this.volume = parseFloat(volumeEl.value || '0.7');
 
     this.audioEl = new Audio();
     this.audioEl.volume = this.volume;
@@ -66,11 +72,26 @@ export class MirrorMediaPlayer {
     this.audioCtx = null;
     this.masterGain = null;
     this.synthTimer = null;
-    this.chordStep = 0;
+    this.stepIdx = 0;
     this.vizTick = 0;
 
     this.updateTrackUI();
     this.animateVisualizer();
+  }
+
+  // Call on any user click/keydown to unlock browser Web Audio autoplay policy early
+  unlockAudio() {
+    if (!this.audioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.audioCtx = new AudioCtx();
+      this.masterGain = this.audioCtx.createGain();
+      this.masterGain.gain.value = this.volume * 0.36;
+      this.masterGain.connect(this.audioCtx.destination);
+    }
+    if (this.audioCtx.state === 'suspended') {
+      this.audioCtx.resume().catch(() => {});
+    }
   }
 
   addLocalFiles(fileList) {
@@ -95,12 +116,27 @@ export class MirrorMediaPlayer {
   }
 
   setVolume(val) {
-    this.volume = Math.max(0, Math.min(1, parseFloat(val)));
+    this.volume = Math.max(0.05, Math.min(1, parseFloat(val)));
+    if (this.volumeEl) this.volumeEl.value = String(this.volume);
     this.audioEl.volume = this.volume;
     this.videoEl.volume = this.volume;
-    if (this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(this.volume * 0.14, this.audioCtx.currentTime, 0.05);
+    if (this.masterGain && this.audioCtx) {
+      this.masterGain.gain.setTargetAtTime(this.volume * 0.36, this.audioCtx.currentTime, 0.05);
     }
+  }
+
+  adjustVolume(delta) {
+    this.setVolume(this.volume + delta);
+    return Math.round(this.volume * 100);
+  }
+
+  playByMood(mood) {
+    if (mood) {
+      const idx = this.playlist.findIndex((t) => t.mood === mood);
+      if (idx !== -1) this.index = idx;
+    }
+    this.play();
+    return this.playlist[this.index];
   }
 
   stopAllSources() {
@@ -135,41 +171,59 @@ export class MirrorMediaPlayer {
       return;
     }
 
-    // Built-in Web Audio ambient synth
-    if (!this.audioCtx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      this.audioCtx = new AudioCtx();
-      this.masterGain = this.audioCtx.createGain();
-      this.masterGain.gain.value = this.volume * 0.14;
-      this.masterGain.connect(this.audioCtx.destination);
-    }
-    if (this.audioCtx.state === 'suspended') {
-      this.audioCtx.resume();
-    }
+    // Built-in Web Audio melodic synthesizer
+    this.unlockAudio();
+    if (!this.audioCtx) return;
 
-    this.chordStep = 0;
-    const playChord = () => {
-      if (!this.isPlaying) return;
-      const freqs = track.chords[this.chordStep % track.chords.length];
-      this.chordStep++;
+    this.stepIdx = 0;
+    const playStep = () => {
+      if (!this.isPlaying || !this.audioCtx) return;
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume().catch(() => {});
+      }
       const now = this.audioCtx.currentTime;
-      freqs.forEach((freq, idx) => {
+      const stepSec = (track.stepMs || 460) / 1000;
+
+      // Play warm chord pad every 4 steps
+      if (this.stepIdx % 4 === 0) {
+        const chordIdx = Math.floor(this.stepIdx / 4) % track.chords.length;
+        const freqs = track.chords[chordIdx];
+        freqs.forEach((freq, idx) => {
+          const osc = this.audioCtx.createOscillator();
+          const env = this.audioCtx.createGain();
+          osc.type = idx === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          env.gain.setValueAtTime(0.001, now);
+          env.gain.exponentialRampToValueAtTime(0.22, now + 0.12);
+          env.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 4.1);
+          osc.connect(env);
+          env.connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + stepSec * 4.2);
+        });
+      }
+
+      // Play crisp bell-like melody note on each beat
+      const noteFreq = track.melody[this.stepIdx % track.melody.length];
+      if (noteFreq) {
         const osc = this.audioCtx.createOscillator();
         const env = this.audioCtx.createGain();
-        osc.type = idx === 0 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(noteFreq, now);
         env.gain.setValueAtTime(0.001, now);
-        env.gain.exponentialRampToValueAtTime(0.26, now + 0.35);
-        env.gain.exponentialRampToValueAtTime(0.001, now + track.tempoMs / 1000);
+        env.gain.exponentialRampToValueAtTime(0.32, now + 0.03);
+        env.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 0.92);
         osc.connect(env);
         env.connect(this.masterGain);
         osc.start(now);
-        osc.stop(now + track.tempoMs / 1000 + 0.08);
-      });
+        osc.stop(now + stepSec);
+      }
+
+      this.stepIdx += 1;
     };
 
-    playChord();
-    this.synthTimer = setInterval(playChord, track.tempoMs);
+    playStep();
+    this.synthTimer = setInterval(playStep, track.stepMs || 460);
   }
 
   pause() {

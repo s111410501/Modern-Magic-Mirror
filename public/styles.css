@@ -452,25 +452,71 @@ body.pure-mirror-mode .mirror-canvas {
   flex-shrink: 0;
 }
 
+.win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.win-ctrl-btn,
 .win-close-btn {
-  width: 26px;
-  height: 26px;
+  width: 27px;
+  height: 25px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.07);
-  color: #cbd5e1;
-  font-size: 0.82rem;
+  color: #dbeafe;
+  font-size: 0.78rem;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s;
+  transition: all 0.15s ease;
+  line-height: 1;
 }
 
+.win-ctrl-btn:hover {
+  background: rgba(56, 226, 255, 0.24);
+  border-color: var(--accent-cyan);
+  color: #ffffff;
+}
+
+.win-ctrl-btn.close:hover,
 .win-close-btn:hover {
-  background: rgba(251, 113, 133, 0.35);
+  background: rgba(251, 113, 133, 0.45);
   border-color: var(--accent-rose);
-  color: #fff;
+  color: #ffffff;
+}
+
+.desktop-window.maximized {
+  left: 10px !important;
+  top: 10px !important;
+  width: calc(100vw - 20px) !important;
+  height: calc(100vh - 96px) !important;
+  max-height: none !important;
+  border-radius: 14px;
+}
+
+.desktop-window.maximized .window-header {
+  cursor: default;
+}
+
+.game-window-body {
+  padding: 0;
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #0a0e1a;
+}
+
+.game-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
 }
 
 .window-body {
@@ -579,6 +625,16 @@ body.pure-mirror-mode .mirror-canvas {
 .dock-item.open .dock-dot {
   background: var(--accent-cyan);
   box-shadow: 0 0 8px var(--accent-cyan);
+}
+
+.dock-item.minimized {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.dock-item.minimized .dock-dot {
+  background: var(--accent-amber);
+  box-shadow: 0 0 8px var(--accent-amber);
 }
 
 .dock-item.playing-bg .dock-dot {

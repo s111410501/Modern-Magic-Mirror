@@ -163,16 +163,19 @@ function escapeHtml(str) {
     .replaceAll('>', '&gt;');
 }
 
-// ===== 0. Desktop Window Manager (Open / Close / Focus / Drag) =====
+// ===== 0. Desktop Window Manager (Open / Minimize / Maximize / Close / Focus / Drag) =====
 let topZIndex = 30;
 const positionedWindows = new Set();
+const minimizedWindows = new Set();
 
 function syncDockStates() {
   document.querySelectorAll('.dock-item[data-toggle-window]').forEach((btn) => {
     const winId = btn.dataset.toggleWindow;
     const winEl = document.getElementById(winId);
-    const isOpen = winEl && !winEl.classList.contains('hidden');
-    btn.classList.toggle('open', Boolean(isOpen));
+    const isVisible = Boolean(winEl && !winEl.classList.contains('hidden'));
+    const isMin = minimizedWindows.has(winId);
+    btn.classList.toggle('open', isVisible);
+    btn.classList.toggle('minimized', !isVisible && isMin);
   });
 }
 
@@ -226,7 +229,7 @@ function positionWindowInitially(winEl) {
 function clampAllWindowsIntoViewport() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  document.querySelectorAll('.desktop-window:not(.hidden)').forEach((winEl) => {
+  document.querySelectorAll('.desktop-window:not(.hidden):not(.maximized)').forEach((winEl) => {
     const rect = winEl.getBoundingClientRect();
     const left = Math.max(8, Math.min(vw - rect.width - 8, rect.left));
     const top = Math.max(8, Math.min(vh - Math.min(rect.height, vh - 96) - 86, rect.top));
@@ -235,22 +238,52 @@ function clampAllWindowsIntoViewport() {
   });
 }
 
+function ensureFruitGameLoaded() {
+  const frame = document.getElementById('fruit-game-frame');
+  if (!frame) return;
+  const curSrc = frame.getAttribute('src') || '';
+  if (!curSrc || curSrc === 'about:blank') {
+    frame.setAttribute('src', 'fruit-game.html');
+  }
+}
+
+function unloadFruitGame() {
+  const frame = document.getElementById('fruit-game-frame');
+  if (!frame) return;
+  frame.setAttribute('src', 'about:blank');
+}
+
+function notifyGameResize() {
+  const frame = document.getElementById('fruit-game-frame');
+  if (!frame) return;
+  setTimeout(() => {
+    try {
+      frame.contentWindow?.dispatchEvent(new Event('resize'));
+    } catch (_) {}
+  }, 60);
+}
+
 function openWindow(winId) {
   const winEl = document.getElementById(winId);
   if (!winEl) return;
   const wasHidden = winEl.classList.contains('hidden');
+  minimizedWindows.delete(winId);
   winEl.classList.remove('hidden');
 
   if (!positionedWindows.has(winId)) {
     positionWindowInitially(winEl);
     positionedWindows.add(winId);
-  } else if (wasHidden) {
+  } else if (wasHidden && !winEl.classList.contains('maximized')) {
     clampAllWindowsIntoViewport();
   }
 
   focusWindow(winEl);
   syncDockStates();
 
+  if (winId === 'win-game') {
+    ensureFruitGameLoaded();
+    notifyGameResize();
+  }
   if (winId === 'win-studio') studio.captureFromMirror(els.mirrorCanvas);
   if (winId === 'win-face') renderFaceProfiles();
   if (winId === 'win-settings') applyConfigToUI();
@@ -258,23 +291,59 @@ function openWindow(winId) {
   if (winId === 'win-news') loadNewsCategory(currentNewsCategory);
 }
 
+function minimizeWindow(winId) {
+  const winEl = document.getElementById(winId);
+  if (!winEl) return;
+  minimizedWindows.add(winId);
+  winEl.classList.add('hidden');
+  winEl.classList.remove('focused');
+  syncDockStates();
+}
+
+function toggleMaximizeWindow(winId) {
+  const winEl = document.getElementById(winId);
+  if (!winEl) return;
+  const isMax = winEl.classList.toggle('maximized');
+  const maxBtn = winEl.querySelector(`[data-max-window="${winId}"]`);
+  if (maxBtn) {
+    maxBtn.textContent = isMax ? '❐' : '□';
+    maxBtn.title = isMax ? '還原視窗大小' : '放大滿版';
+  }
+  focusWindow(winEl);
+  if (!isMax) clampAllWindowsIntoViewport();
+  if (winId === 'win-game') notifyGameResize();
+}
+
 function closeWindow(winId) {
   const winEl = document.getElementById(winId);
   if (!winEl) return;
+  minimizedWindows.delete(winId);
   winEl.classList.add('hidden');
-  winEl.classList.remove('focused');
+  winEl.classList.remove('focused', 'maximized');
+  const maxBtn = winEl.querySelector(`[data-max-window="${winId}"]`);
+  if (maxBtn) {
+    maxBtn.textContent = '□';
+    maxBtn.title = '放大／還原';
+  }
+  if (winId === 'win-game') unloadFruitGame();
   syncDockStates();
 }
 
 function toggleWindow(winId) {
   const winEl = document.getElementById(winId);
   if (!winEl) return;
-  if (winEl.classList.contains('hidden')) openWindow(winId);
-  else closeWindow(winId);
+  if (winEl.classList.contains('hidden')) {
+    openWindow(winId);
+  } else if (!winEl.classList.contains('focused')) {
+    focusWindow(winEl);
+  } else {
+    minimizeWindow(winId);
+  }
 }
 
-function closeAllWindows() {
-  document.querySelectorAll('.desktop-window').forEach((w) => {
+function minimizeAllWindows() {
+  document.querySelectorAll('.desktop-window:not(.hidden)').forEach((w) => {
+    minimizedWindows.add(w.id);
     w.classList.add('hidden');
     w.classList.remove('focused');
   });
@@ -288,14 +357,25 @@ function initWindowDragging() {
     const header = winEl.querySelector('.window-header');
     if (!header) return;
 
+    // Double-click title bar toggles Maximize / Restore just like a real desktop OS
+    header.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, label, input, select')) return;
+      toggleMaximizeWindow(winEl.id);
+    });
+
     header.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button, label, input, select')) return;
+      if (winEl.classList.contains('maximized')) return;
       e.preventDefault();
       focusWindow(winEl);
 
       const rect = winEl.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
       const offsetY = e.clientY - rect.top;
+
+      // Prevent iframes from swallowing mousemove while dragging
+      const iframes = document.querySelectorAll('iframe');
+      iframes.forEach((f) => { f.style.pointerEvents = 'none'; });
 
       const onMove = (ev) => {
         const vw = window.innerWidth;
@@ -307,6 +387,7 @@ function initWindowDragging() {
       };
 
       const onUp = () => {
+        iframes.forEach((f) => { f.style.pointerEvents = ''; });
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
       };
@@ -326,11 +407,17 @@ document.querySelectorAll('[data-toggle-window]').forEach((btn) => {
 document.querySelectorAll('[data-open-window]').forEach((btn) => {
   btn.addEventListener('click', () => openWindow(btn.dataset.openWindow));
 });
+document.querySelectorAll('[data-min-window]').forEach((btn) => {
+  btn.addEventListener('click', () => minimizeWindow(btn.dataset.minWindow));
+});
+document.querySelectorAll('[data-max-window]').forEach((btn) => {
+  btn.addEventListener('click', () => toggleMaximizeWindow(btn.dataset.maxWindow));
+});
 document.querySelectorAll('[data-close-window]').forEach((btn) => {
   btn.addEventListener('click', () => closeWindow(btn.dataset.closeWindow));
 });
 document.getElementById('btn-show-desktop').addEventListener('click', () => {
-  closeAllWindows();
+  minimizeAllWindows();
   els.aiToastBar.classList.add('hidden');
 });
 document.getElementById('btn-hide-ai-toast').addEventListener('click', () => {
@@ -711,6 +798,30 @@ function syncMediaDockIndicator() {
   if (mediaDock) mediaDock.classList.toggle('playing-bg', mediaPlayer.isPlaying);
 }
 
+// Unlock Web Audio cleanly on the very first user click or keydown so voice-triggered music always plays audibly
+document.addEventListener('pointerdown', () => mediaPlayer.unlockAudio(), { passive: true });
+document.addEventListener('keydown', () => mediaPlayer.unlockAudio(), { passive: true });
+
+// Active voice countdown timer handle
+let activeTimerId = null;
+
+function startVoiceCountdown(seconds, label) {
+  if (activeTimerId) clearInterval(activeTimerId);
+  let left = seconds;
+  activeTimerId = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(activeTimerId);
+      activeTimerId = null;
+      const doneMsg = `⏰ 倒數計時（${label}）時間到囉！`;
+      showAIToast(doneMsg);
+      voiceAI.speak(`倒數計時 ${label}，時間到了！`);
+    } else if (left <= 3) {
+      showAIToast(`⏱️ 倒數計時剩餘 ${left} 秒...`);
+    }
+  }, 1000);
+}
+
 // ===== 6. Voice Recognition + TTS + Gemini AI Engine =====
 const micBtn = document.getElementById('btn-voice-mic');
 const micLabel = document.getElementById('mic-label');
@@ -765,18 +876,54 @@ async function executeMirrorActions(actions = []) {
     } else if (act.type === 'filter_mode') {
       setFilterModeUI(act.mode);
     } else if (act.type === 'media') {
-      if (act.command === 'play') mediaPlayer.play();
+      mediaPlayer.unlockAudio();
+      if (act.command === 'play') mediaPlayer.playByMood(act.mood);
       if (act.command === 'pause') mediaPlayer.pause();
       if (act.command === 'next') mediaPlayer.next();
+      if (act.command === 'prev') mediaPlayer.prev();
+      if (act.showWindow) openWindow('win-media');
       syncMediaDockIndicator();
+    } else if (act.type === 'media_volume') {
+      const pct = mediaPlayer.adjustVolume(act.delta || 0);
+      showAIToast(`🔊 音樂音量已調整至 ${pct}%`);
+    } else if (act.type === 'add_schedule') {
+      scheduleItems.push({
+        id: `s-${Date.now()}`,
+        time: act.time || '09:00',
+        tag: act.tag || '個人',
+        text: act.text,
+        done: false,
+      });
+      saveScheduleItems(scheduleItems);
+      renderSchedule();
+      openWindow('win-schedule');
+    } else if (act.type === 'weather_city' && act.city) {
+      openWindow('win-weather');
+      await searchCityAndSelect(act.city);
+    } else if (act.type === 'start_timer') {
+      startVoiceCountdown(act.seconds || 10, act.label || `${act.seconds || 10}秒`);
     } else if (act.type === 'open_news') {
       currentNewsCategory = act.category || 'domestic';
       updateNewsTabUI();
       openWindow('win-news');
     } else if (act.type === 'open_window' && act.windowId) {
       openWindow(act.windowId);
+      if (act.maximize) {
+        const winEl = document.getElementById(act.windowId);
+        if (winEl && !winEl.classList.contains('maximized')) {
+          toggleMaximizeWindow(act.windowId);
+        }
+      }
     } else if (act.type === 'take_snapshot') {
       takeMirrorSnapshot();
+    } else if (act.type === 'show_desktop') {
+      minimizeAllWindows();
+    } else if (act.type === 'fullscreen') {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
     }
   }
 }
