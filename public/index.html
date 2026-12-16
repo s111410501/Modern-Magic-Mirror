@@ -575,6 +575,34 @@
           <div id="gemini-test-feedback" class="enroll-feedback hidden"></div>
         </div>
 
+        <!-- Voice & TTS Customization Card -->
+        <div class="gemini-config-card">
+          <div class="studio-label">🗣️ 魔鏡語音聲音設定（TTS）</div>
+          <div class="studio-row">
+            <select id="cfg-tts-voice" class="form-select" aria-label="選擇魔鏡朗讀聲音">
+              <option value="">⭐ 自動選擇最自然中文聲</option>
+            </select>
+            <button id="btn-test-tts" type="button" class="btn-secondary" aria-label="試聽目前魔鏡語音聲音">🔊 試聽</button>
+          </div>
+          <div class="style-presets" id="tts-presets">
+            <button type="button" class="chip-btn" data-tts-preset="gentle">✨ 溫柔女聲</button>
+            <button type="button" class="chip-btn" data-tts-preset="male">🎙️ 沉穩男聲</button>
+            <button type="button" class="chip-btn" data-tts-preset="lively">🌟 活潑魔鏡</button>
+            <button type="button" class="chip-btn" data-tts-preset="robot">🤖 科技感</button>
+          </div>
+          <div class="settings-grid">
+            <label>
+              <span>語音速度：<strong id="tts-rate-val">1.05x</strong></span>
+              <input id="cfg-tts-rate" type="range" min="0.7" max="1.4" step="0.05" value="1.05" />
+            </label>
+            <label>
+              <span>語音音調（低沉 ↔ 高亢）：<strong id="tts-pitch-val">1.00</strong></span>
+              <input id="cfg-tts-pitch" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+            </label>
+          </div>
+          <p class="hint-text">💡 提示：用 <strong>Microsoft Edge</strong> 開啟網頁會自動解鎖微軟「曉臻／雲哲／曉雨 Natural」超自然 AI 中文語音！</p>
+        </div>
+
         <div class="settings-grid">
           <label>
             <span>Stable Diffusion WebUI 位址</span>
@@ -584,13 +612,9 @@
             <span>真實 IoT Webhook（選填）</span>
             <input id="cfg-iot-webhook" type="text" class="form-input" placeholder="例：http://192.168.1.50/api/control" />
           </label>
-          <label>
+          <label style="grid-column: 1 / -1;">
             <span>桌布鏡頭亮度／透明度</span>
             <input id="cfg-mirror-opacity" type="range" min="0.15" max="1" step="0.05" value="0.96" />
-          </label>
-          <label>
-            <span>TTS 語音速度</span>
-            <input id="cfg-tts-rate" type="range" min="0.7" max="1.4" step="0.05" value="1.05" />
           </label>
         </div>
         <div class="modal-footer" style="margin-top: 6px;">

@@ -425,7 +425,18 @@ export class VoiceAIEngine {
 
     this.ttsEnabled = true;
     this.ttsRate = 1.05;
+    this.ttsPitch = 1.0;
+    this.ttsVoiceName = '';
     this.isListening = false;
+    this.onVoicesReady = null;
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = () => {
+        if (typeof this.onVoicesReady === 'function') {
+          this.onVoicesReady(this.getAvailableVoices());
+        }
+      };
+    }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     this.supported = Boolean(SpeechRecognition);
@@ -472,6 +483,23 @@ export class VoiceAIEngine {
     }
   }
 
+  getAvailableVoices() {
+    if (!('speechSynthesis' in window)) return [];
+    const all = window.speechSynthesis.getVoices() || [];
+    // Sort: zh-TW Natural/Online first -> other zh-TW -> other zh -> others
+    const score = (v) => {
+      const lang = (v.lang || '').toLowerCase();
+      const name = (v.name || '').toLowerCase();
+      let s = 0;
+      if (lang.includes('zh-tw') || lang.includes('zh_tw')) s += 100;
+      else if (lang.includes('zh-hk')) s += 70;
+      else if (lang.includes('zh')) s += 50;
+      if (name.includes('natural') || name.includes('online') || name.includes('google')) s += 20;
+      return s;
+    };
+    return [...all].sort((a, b) => score(b) - score(a));
+  }
+
   speak(text) {
     if (!this.ttsEnabled || !('speechSynthesis' in window) || !text) return;
     try {
@@ -479,9 +507,21 @@ export class VoiceAIEngine {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'zh-TW';
       utter.rate = this.ttsRate;
-      const voices = window.speechSynthesis.getVoices();
-      const zhVoice = voices.find((v) => v.lang.includes('zh-TW')) || voices.find((v) => v.lang.includes('zh'));
-      if (zhVoice) utter.voice = zhVoice;
+      utter.pitch = this.ttsPitch;
+      const voices = this.getAvailableVoices();
+      let picked = null;
+      if (this.ttsVoiceName) {
+        picked = voices.find((v) => v.name === this.ttsVoiceName) || null;
+      }
+      if (!picked) {
+        picked = voices.find((v) => (v.lang || '').toLowerCase().includes('zh-tw'))
+          || voices.find((v) => (v.lang || '').toLowerCase().includes('zh'))
+          || null;
+      }
+      if (picked) {
+        utter.voice = picked;
+        if (picked.lang) utter.lang = picked.lang;
+      }
       window.speechSynthesis.speak(utter);
     } catch (_) {}
   }

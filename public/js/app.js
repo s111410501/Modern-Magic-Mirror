@@ -77,6 +77,8 @@ const DEFAULT_CONFIG = {
   iotWebhookUrl: '',
   mirrorOpacity: 0.96,
   ttsRate: 1.05,
+  ttsPitch: 1.0,
+  ttsVoiceName: '',
 };
 
 const DEFAULT_CITY = {
@@ -223,6 +225,31 @@ function focusWindow(winEl) {
   document.querySelectorAll('.desktop-window').forEach((w) => w.classList.toggle('focused', w === winEl));
 }
 
+const DOCK_SAFE_GAP = 100; // Always keep every window cleanly above the floating bottom Dock
+
+function clampWindowIntoViewport(winEl) {
+  if (!winEl || winEl.classList.contains('hidden') || winEl.classList.contains('maximized')) return;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const maxBottom = vh - DOCK_SAFE_GAP;
+  const rect = winEl.getBoundingClientRect();
+
+  let left = rect.left;
+  let top = rect.top;
+
+  if (left + rect.width > vw - 8) left = vw - rect.width - 8;
+  if (left < 8) left = 8;
+
+  // If dynamic content growth (weather/news/chat) pushed bottom under the Dock, lift top upward!
+  if (top + rect.height > maxBottom) {
+    top = maxBottom - rect.height;
+  }
+  if (top < 12) top = 12;
+
+  winEl.style.left = `${Math.round(left)}px`;
+  winEl.style.top = `${Math.round(top)}px`;
+}
+
 function positionWindowInitially(winEl) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -230,50 +257,55 @@ function positionWindowInitially(winEl) {
   const w = rect.width || 340;
   const h = rect.height || 260;
   const pos = winEl.dataset.pos || 'center';
-  const dockSafeBottom = 94;
-  const topSafe = 110;
+  const maxBottom = vh - DOCK_SAFE_GAP;
+  const topSafe = 96;
 
   let left = (vw - w) / 2;
-  let top = (vh - h - dockSafeBottom) / 2;
+  let top = Math.max(topSafe, (maxBottom - h) / 2);
 
   if (pos === 'left') {
     left = 18;
-    top = Math.max(topSafe, (vh - h - dockSafeBottom) / 2);
+    top = topSafe;
   } else if (pos === 'right') {
     left = vw - w - 18;
-    top = Math.max(topSafe, (vh - h - dockSafeBottom) / 2);
+    top = topSafe;
   } else if (pos === 'top-right') {
     left = vw - w - 18;
-    top = topSafe - 14;
+    top = topSafe;
   } else if (pos === 'bottom-left') {
     left = 18;
-    top = vh - h - dockSafeBottom;
+    top = maxBottom - h;
   } else if (pos === 'bottom-right') {
     left = vw - w - 18;
-    top = vh - h - dockSafeBottom;
+    top = maxBottom - h;
   } else if (pos === 'bottom-center') {
     left = (vw - w) / 2;
-    top = vh - h - dockSafeBottom;
+    top = maxBottom - h;
   }
 
   left = Math.max(10, Math.min(vw - w - 10, left));
-  top = Math.max(10, Math.min(vh - Math.min(h, vh - 100) - 86, top));
+  top = Math.max(12, Math.min(maxBottom - h, top));
 
   winEl.style.left = `${Math.round(left)}px`;
   winEl.style.top = `${Math.round(top)}px`;
 }
 
 function clampAllWindowsIntoViewport() {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  document.querySelectorAll('.desktop-window:not(.hidden):not(.maximized)').forEach((winEl) => {
-    const rect = winEl.getBoundingClientRect();
-    const left = Math.max(8, Math.min(vw - rect.width - 8, rect.left));
-    const top = Math.max(8, Math.min(vh - Math.min(rect.height, vh - 96) - 86, rect.top));
-    winEl.style.left = `${Math.round(left)}px`;
-    winEl.style.top = `${Math.round(top)}px`;
-  });
+  document.querySelectorAll('.desktop-window:not(.hidden):not(.maximized)').forEach(clampWindowIntoViewport);
 }
+
+// Auto-reclamp any window whose content grows dynamically (Weather forecast, News list, AI Chat messages)
+const windowResizeObserver = typeof ResizeObserver !== 'undefined'
+  ? new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        clampWindowIntoViewport(entry.target);
+      }
+    })
+  : null;
+
+document.querySelectorAll('.desktop-window').forEach((winEl) => {
+  windowResizeObserver?.observe(winEl);
+});
 
 function ensureFruitGameLoaded() {
   const frame = document.getElementById('fruit-game-frame');
@@ -440,7 +472,7 @@ function initWindowDragging() {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
         const nextLeft = Math.max(6, Math.min(vw - rect.width - 6, ev.clientX - offsetX));
-        const nextTop = Math.max(6, Math.min(vh - 70, ev.clientY - offsetY));
+        const nextTop = Math.max(10, Math.min(vh - DOCK_SAFE_GAP - 44, ev.clientY - offsetY));
         winEl.style.left = `${Math.round(nextLeft)}px`;
         winEl.style.top = `${Math.round(nextTop)}px`;
       };
@@ -987,6 +1019,27 @@ const voiceAI = new VoiceAIEngine({
   },
 });
 voiceAI.ttsRate = config.ttsRate;
+voiceAI.ttsPitch = config.ttsPitch ?? 1.0;
+voiceAI.ttsVoiceName = config.ttsVoiceName || '';
+
+function populateTTSVoicesDropdown(voices = voiceAI.getAvailableVoices()) {
+  const sel = document.getElementById('cfg-tts-voice');
+  if (!sel) return;
+  const current = config.ttsVoiceName || '';
+  sel.innerHTML = '<option value="">⭐ 自動選擇最自然中文聲</option>';
+  const zhVoices = voices.filter((v) => (v.lang || '').toLowerCase().includes('zh'));
+  const displayList = zhVoices.length > 0 ? zhVoices : voices.slice(0, 20);
+  for (const v of displayList) {
+    const opt = document.createElement('option');
+    opt.value = v.name;
+    opt.textContent = `${v.name} (${v.lang})`;
+    if (v.name === current) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+voiceAI.onVoicesReady = (voices) => populateTTSVoicesDropdown(voices);
+populateTTSVoicesDropdown();
 
 async function submitAICommand(prompt) {
   const clean = (prompt || '').trim();
@@ -1277,6 +1330,8 @@ function applyConfigToUI() {
 
   els.mirrorCanvas.style.opacity = String(config.mirrorOpacity);
   voiceAI.ttsRate = config.ttsRate;
+  voiceAI.ttsPitch = config.ttsPitch ?? 1.0;
+  voiceAI.ttsVoiceName = config.ttsVoiceName || '';
 
   document.getElementById('cfg-ai-provider').value = config.aiProvider;
   document.getElementById('cfg-gemini-model').value = config.geminiModel || 'gemini-2.5-flash';
@@ -1285,6 +1340,12 @@ function applyConfigToUI() {
   document.getElementById('cfg-iot-webhook').value = config.iotWebhookUrl;
   document.getElementById('cfg-mirror-opacity').value = config.mirrorOpacity;
   document.getElementById('cfg-tts-rate').value = config.ttsRate;
+  document.getElementById('cfg-tts-pitch').value = config.ttsPitch ?? 1.0;
+  const rateLbl = document.getElementById('tts-rate-val');
+  const pitchLbl = document.getElementById('tts-pitch-val');
+  if (rateLbl) rateLbl.textContent = `${Number(config.ttsRate).toFixed(2)}x`;
+  if (pitchLbl) pitchLbl.textContent = Number(config.ttsPitch ?? 1.0).toFixed(2);
+  populateTTSVoicesDropdown();
 }
 
 // Test Gemini Connection button in Settings
@@ -1635,6 +1696,73 @@ document.getElementById('media-file-input').addEventListener('change', (e) => {
   }
 });
 
+document.getElementById('cfg-tts-rate').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  voiceAI.ttsRate = v;
+  const lbl = document.getElementById('tts-rate-val');
+  if (lbl) lbl.textContent = `${v.toFixed(2)}x`;
+});
+
+document.getElementById('cfg-tts-pitch').addEventListener('input', (e) => {
+  const v = parseFloat(e.target.value);
+  voiceAI.ttsPitch = v;
+  const lbl = document.getElementById('tts-pitch-val');
+  if (lbl) lbl.textContent = v.toFixed(2);
+});
+
+document.getElementById('cfg-tts-voice').addEventListener('change', (e) => {
+  voiceAI.ttsVoiceName = e.target.value;
+});
+
+document.getElementById('tts-presets').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-tts-preset]');
+  if (!btn) return;
+  const preset = btn.dataset.ttsPreset;
+  const voices = voiceAI.getAvailableVoices().filter((v) => (v.lang || '').toLowerCase().includes('zh'));
+  const findVoice = (regex) => voices.find((v) => regex.test(v.name))?.name || '';
+
+  let rate = 1.05;
+  let pitch = 1.0;
+  let voiceName = document.getElementById('cfg-tts-voice').value;
+
+  if (preset === 'gentle') {
+    rate = 0.98;
+    pitch = 1.08;
+    voiceName = findVoice(/HsiaoChen|Yating|Hanhan|女|Google 國語/i) || voiceName;
+  } else if (preset === 'male') {
+    rate = 0.96;
+    pitch = 0.78;
+    voiceName = findVoice(/YunJhe|Zhiwei|Yunjian|Yunxi|男/i) || voiceName;
+  } else if (preset === 'lively') {
+    rate = 1.15;
+    pitch = 1.25;
+    voiceName = findVoice(/HsiaoYu|HsiaoChen|Yating/i) || voiceName;
+  } else if (preset === 'robot') {
+    rate = 1.08;
+    pitch = 0.65;
+  }
+
+  document.getElementById('cfg-tts-rate').value = rate;
+  document.getElementById('cfg-tts-pitch').value = pitch;
+  document.getElementById('cfg-tts-voice').value = voiceName;
+  document.getElementById('tts-rate-val').textContent = `${rate.toFixed(2)}x`;
+  document.getElementById('tts-pitch-val').textContent = pitch.toFixed(2);
+
+  voiceAI.ttsRate = rate;
+  voiceAI.ttsPitch = pitch;
+  voiceAI.ttsVoiceName = voiceName;
+  voiceAI.ttsEnabled = true;
+  voiceAI.speak('魔鏡啊魔鏡，這個聲音您喜歡嗎？');
+});
+
+document.getElementById('btn-test-tts').addEventListener('click', () => {
+  voiceAI.ttsVoiceName = document.getElementById('cfg-tts-voice').value;
+  voiceAI.ttsRate = parseFloat(document.getElementById('cfg-tts-rate').value);
+  voiceAI.ttsPitch = parseFloat(document.getElementById('cfg-tts-pitch').value);
+  voiceAI.ttsEnabled = true;
+  voiceAI.speak('哈囉！我是你的智慧魔鏡，現在這是我的新聲音喔！');
+});
+
 document.getElementById('btn-save-settings').addEventListener('click', () => {
   config.aiProvider = document.getElementById('cfg-ai-provider').value;
   config.geminiModel = document.getElementById('cfg-gemini-model').value;
@@ -1643,10 +1771,12 @@ document.getElementById('btn-save-settings').addEventListener('click', () => {
   config.iotWebhookUrl = document.getElementById('cfg-iot-webhook').value.trim();
   config.mirrorOpacity = parseFloat(document.getElementById('cfg-mirror-opacity').value);
   config.ttsRate = parseFloat(document.getElementById('cfg-tts-rate').value);
+  config.ttsPitch = parseFloat(document.getElementById('cfg-tts-pitch').value);
+  config.ttsVoiceName = document.getElementById('cfg-tts-voice').value;
   saveConfig(config);
   applyConfigToUI();
   closeWindow('win-settings');
-  showAIToast('✅ Gemini 與系統設定已套用並儲存！');
+  showAIToast('✅ 魔鏡語音與系統設定已儲存！');
 });
 
 // Initialize clean desktop wallpaper
