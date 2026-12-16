@@ -114,10 +114,10 @@
     </div>
 
     <!-- LOBBY SCREEN (Classic Challenge Only) -->
-    <div id="lobby-screen" class="absolute inset-0 z-10 flex items-center justify-center p-4 overflow-y-auto">
-      <div class="panel-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-emerald-400/35">
+    <div id="lobby-screen" class="absolute inset-0 z-10 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div class="panel-card w-full max-w-md max-h-full overflow-y-auto rounded-3xl shadow-2xl border border-emerald-400/35">
         <div class="h-1.5 w-full bg-gradient-to-r from-emerald-400 to-teal-500"></div>
-        <div class="p-6 sm:p-7 text-center">
+        <div class="p-5 sm:p-6 text-center">
           <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-bold mb-3">
             🍉 經典挑戰模式
           </div>
@@ -1207,7 +1207,28 @@
         if (e.code === 'Space') pointer.fistKey = false;
       });
 
+      async function autoDetectCameraMode() {
+        const params = new URLSearchParams(window.location.search);
+        const parentNoCam = params.get('cam') === '0';
+        let hasVideoInput = false;
+
+        if (!parentNoCam && navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            hasVideoInput = devices.some((d) => d.kind === 'videoinput');
+          } catch (_) {
+            hasVideoInput = false;
+          }
+        }
+
+        if (parentNoCam || !hasVideoInput) {
+          selectInputMode.value = 'mouse';
+          setStatus('未偵測到攝影機，已自動預設為「觸控 / 滑鼠」模式', 'bg-cyan-400');
+        }
+      }
+
       window.onload = () => {
+        autoDetectCameraMode();
         if (animId) cancelAnimationFrame(animId);
         animId = requestAnimationFrame(loop);
       };

@@ -167,6 +167,7 @@ export class VisionAREngine {
     try {
       this.recogState = 'loading';
       this.onRecogStatus({ state: 'loading', text: '⏳ 載入 128維神經網路臉部辨識模型中...' });
+      this.emitIdentityStatus();
 
       const start = Date.now();
       while (!window.faceapi && Date.now() - start < 12000) {
@@ -175,6 +176,25 @@ export class VisionAREngine {
       if (!window.faceapi) throw new Error('face-api.js 載入逾時');
 
       const fa = window.faceapi;
+
+      // P0 Fix: Explicitly initialize TFJS backend (webgl -> cpu fallback) before loading models
+      // Prevents "The highest priority backend 'wasm' has not yet been initialized"
+      if (fa.tf) {
+        try {
+          if (fa.tf.findBackend && fa.tf.findBackend('webgl')) {
+            await fa.tf.setBackend('webgl');
+          } else {
+            await fa.tf.setBackend('cpu');
+          }
+          await fa.tf.ready();
+        } catch (_) {
+          try {
+            await fa.tf.setBackend('cpu');
+            await fa.tf.ready();
+          } catch (__) {}
+        }
+      }
+
       await Promise.all([
         fa.nets.tinyFaceDetector.loadFromUri(FACEAPI_MODEL_URL),
         fa.nets.faceLandmark68TinyNet.loadFromUri(FACEAPI_MODEL_URL),
@@ -183,20 +203,50 @@ export class VisionAREngine {
 
       this.recogState = 'ready';
       if (this.trackerState === 'fallback') this.trackerState = 'faceapi';
-      console.log('[AURA Vision] 128-D FaceRecognitionNet ready.');
+      console.log('[AURA Vision] 128-D FaceRecognitionNet ready (backend:', fa.tf?.getBackend?.() || 'default', ')');
       this.onRecogStatus({
         state: 'ready',
         text: '✅ 128維神經網路臉部辨識就緒（即時自動比對中）',
         scores: this.lastMatchScores,
       });
+      this.emitIdentityStatus();
     } catch (err) {
       console.warn('[AURA Vision] FaceRecognitionNet failed:', err);
       this.recogState = 'error';
       this.onRecogStatus({
         state: 'error',
-        text: `⚠️ 臉部辨識模型載入失敗（${err.message}），請確認網路連線後重新整理`,
+        text: `⚠️ 臉部辨識模型初始化失敗（${err.message}）`,
       });
+      this.emitIdentityStatus();
     }
+  }
+
+  hasEnrolledDescriptors() {
+    return this.profiles.some((p) => Array.isArray(p.descriptors) && p.descriptors.length > 0);
+  }
+
+  emitIdentityStatus() {
+    if (this.manualProfileLock && this.activeProfile) {
+      this.onProfileRecognized(this.activeProfile, null, true, 'manual');
+      return;
+    }
+    if (!this.hasCamera) {
+      this.onProfileRecognized(null, null, false, 'no-camera');
+      return;
+    }
+    if (this.recogState === 'loading') {
+      this.onProfileRecognized(null, null, false, 'loading');
+      return;
+    }
+    if (this.recogState === 'error') {
+      this.onProfileRecognized(null, null, false, 'error');
+      return;
+    }
+    if (!this.hasEnrolledDescriptors()) {
+      this.onProfileRecognized(null, null, false, 'unregistered');
+      return;
+    }
+    this.onProfileRecognized(this.activeProfile, this.activeMatchConfidence, false, 'active');
   }
 
   resizeCanvas() {
@@ -233,9 +283,11 @@ export class VisionAREngine {
       await this.video.play();
       this.hasCamera = true;
       this.onCameraStatus(true);
+      this.emitIdentityStatus();
     } catch (err) {
       this.hasCamera = false;
       this.onCameraStatus(false, err.message);
+      this.emitIdentityStatus();
     }
     if (!this.running) {
       this.running = true;
@@ -257,13 +309,14 @@ export class VisionAREngine {
       this.activeProfile = found;
       this.manualProfileLock = true;
       this.activeMatchConfidence = null;
-      this.onProfileRecognized(found, null, true);
+      this.onProfileRecognized(found, null, true, 'manual');
     }
   }
 
   resumeAutoRecognition() {
     this.manualProfileLock = false;
     this.lastRecogTime = 0;
+    this.emitIdentityStatus();
     this.runFaceRecognitionPass();
   }
 
@@ -275,9 +328,9 @@ export class VisionAREngine {
     if (this.activeProfile.id === id) {
       this.activeProfile = this.profiles[0];
       this.manualProfileLock = false;
-      this.onProfileRecognized(this.activeProfile, null, false);
     }
     this.saveProfiles();
+    this.emitIdentityStatus();
   }
 
   getActiveFaceRect() {
@@ -544,16 +597,12 @@ export class VisionAREngine {
       if (bestProfile && bestDist <= FACE_MATCH_THRESHOLD) {
         const pct = scores[bestProfile.id].pct;
         this.activeMatchConfidence = pct;
-        if (this.activeProfile.id !== bestProfile.id) {
-          this.activeProfile = bestProfile;
-          this.onProfileRecognized(bestProfile, pct, false);
-        }
+        this.activeProfile = bestProfile;
+        this.onProfileRecognized(bestProfile, pct, false, 'active');
       } else {
         this.activeMatchConfidence = null;
-        if (this.activeProfile.id !== STRANGER_PROFILE.id) {
-          this.activeProfile = STRANGER_PROFILE;
-          this.onProfileRecognized(STRANGER_PROFILE, null, false);
-        }
+        this.activeProfile = STRANGER_PROFILE;
+        this.onProfileRecognized(STRANGER_PROFILE, null, false, 'active');
       }
 
       this.onRecogStatus({
@@ -1019,7 +1068,8 @@ export class VisionAREngine {
     const { x, y, w: bw, h: bh } = pose.box;
     const corner = Math.max(14, bw * 0.12);
     const isStranger = this.activeProfile.id === STRANGER_PROFILE.id;
-    const accent = isStranger ? 'rgba(251, 113, 133, 0.85)' : 'rgba(56, 226, 255, 0.72)';
+    const isUnregistered = !this.hasEnrolledDescriptors() && !this.manualProfileLock;
+    const accent = isStranger ? 'rgba(251, 113, 133, 0.85)' : isUnregistered ? 'rgba(251, 191, 36, 0.78)' : 'rgba(56, 226, 255, 0.72)';
 
     ctx.save();
     ctx.strokeStyle = accent;
@@ -1040,7 +1090,11 @@ export class VisionAREngine {
     }
 
     const scoreSuffix = this.activeMatchConfidence ? ` • ${this.activeMatchConfidence}%` : '';
-    const label = `FACE ID: ${this.activeProfile.name} (${this.activeProfile.role})${scoreSuffix}`;
+    const label = !this.hasCamera
+      ? 'SIMULATED MIRROR'
+      : isUnregistered
+        ? 'FACE TRACKING • 尚未註冊成員'
+        : `FACE ID: ${this.activeProfile.name} (${this.activeProfile.role})${scoreSuffix}`;
     ctx.font = '600 13px "Segoe UI", "Microsoft JhengHei", sans-serif';
     const textW = ctx.measureText(label).width + 16;
     const tagY = Math.max(8, y - 28);

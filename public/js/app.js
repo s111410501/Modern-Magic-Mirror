@@ -17,6 +17,43 @@ const DEFAULT_IOT_STATE = {
   lock: { id: 'lock', name: '大門電子鎖', room: '玄關', type: 'lock', on: true, watts: 5, icon: '🔒' },
 };
 
+const MODE_IOT_META = {
+  'e-family': {
+    title: '🔌 智慧家電 IoT 中控',
+    scenes: [
+      { id: 'home', label: '回家' },
+      { id: 'away', label: '出門' },
+      { id: 'focus', label: '專注' },
+      { id: 'sleep', label: '睡眠' },
+    ],
+    devices: {
+      livingLight: { name: '客廳主燈', icon: '💡' },
+      ac: { name: '智慧冷氣', icon: '❄️' },
+      fan: { name: '玄關循環扇', icon: '🌀' },
+      purifier: { name: '空氣清淨機', icon: '🍃' },
+      curtain: { name: '電動窗簾', icon: '🪟' },
+      lock: { name: '大門電子鎖', icon: '🔒' },
+    },
+  },
+  'e-company': {
+    title: '🏢 智慧辦公 IoT 中控',
+    scenes: [
+      { id: 'home', label: '上班' },
+      { id: 'focus', label: '會議' },
+      { id: 'sleep', label: '簡報' },
+      { id: 'away', label: '下班' },
+    ],
+    devices: {
+      livingLight: { name: '會議室照明', icon: '💡' },
+      ac: { name: '中央空調', icon: '❄️' },
+      fan: { name: '投影機電源', icon: '📽️' },
+      purifier: { name: '新風清淨機', icon: '🍃' },
+      curtain: { name: '自動遮陽簾', icon: '🪟' },
+      lock: { name: '門禁系統', icon: '🪪' },
+    },
+  },
+};
+
 function loadLocalIoTState() {
   try {
     const saved = JSON.parse(localStorage.getItem(IOT_STORAGE_KEY) || 'null');
@@ -243,7 +280,8 @@ function ensureFruitGameLoaded() {
   if (!frame) return;
   const curSrc = frame.getAttribute('src') || '';
   if (!curSrc || curSrc === 'about:blank') {
-    frame.setAttribute('src', 'fruit-game.html');
+    const camFlag = vision.hasCamera ? '1' : '0';
+    frame.setAttribute('src', `fruit-game.html?cam=${camFlag}`);
   }
 }
 
@@ -263,7 +301,22 @@ function notifyGameResize() {
   }, 60);
 }
 
-function openWindow(winId) {
+function avoidOverlapWithVoice(winEl) {
+  const voiceEl = document.getElementById('win-voice');
+  if (!voiceEl || voiceEl.classList.contains('hidden') || winEl === voiceEl) return;
+  const r1 = winEl.getBoundingClientRect();
+  const r2 = voiceEl.getBoundingClientRect();
+  const overlaps = !(r1.right < r2.left + 12 || r1.left > r2.right - 12 || r1.bottom < r2.top + 12 || r1.top > r2.bottom - 12);
+  if (overlaps) {
+    // Shift cleanly to upper-right above AI Voice so Close/Mute buttons are never covered
+    const vw = window.innerWidth;
+    const targetLeft = Math.max(12, vw - r1.width - 18);
+    winEl.style.left = `${Math.round(targetLeft)}px`;
+    winEl.style.top = '104px';
+  }
+}
+
+function openWindow(winId, options = {}) {
   const winEl = document.getElementById(winId);
   if (!winEl) return;
   const wasHidden = winEl.classList.contains('hidden');
@@ -275,6 +328,10 @@ function openWindow(winId) {
     positionedWindows.add(winId);
   } else if (wasHidden && !winEl.classList.contains('maximized')) {
     clampAllWindowsIntoViewport();
+  }
+
+  if (options.avoidVoice) {
+    avoidOverlapWithVoice(winEl);
   }
 
   focusWindow(winEl);
@@ -306,7 +363,9 @@ function toggleMaximizeWindow(winId) {
   const isMax = winEl.classList.toggle('maximized');
   const maxBtn = winEl.querySelector(`[data-max-window="${winId}"]`);
   if (maxBtn) {
-    maxBtn.textContent = isMax ? '❐' : '□';
+    maxBtn.innerHTML = isMax
+      ? '<svg class="svg-icon"><use href="#ico-restore"/></svg>'
+      : '<svg class="svg-icon"><use href="#ico-max"/></svg>';
     maxBtn.title = isMax ? '還原視窗大小' : '放大滿版';
   }
   focusWindow(winEl);
@@ -322,7 +381,7 @@ function closeWindow(winId) {
   winEl.classList.remove('focused', 'maximized');
   const maxBtn = winEl.querySelector(`[data-max-window="${winId}"]`);
   if (maxBtn) {
-    maxBtn.textContent = '□';
+    maxBtn.innerHTML = '<svg class="svg-icon"><use href="#ico-max"/></svg>';
     maxBtn.title = '放大／還原';
   }
   if (winId === 'win-game') unloadFruitGame();
@@ -652,7 +711,24 @@ document.getElementById('btn-weather-refresh').addEventListener('click', () => {
 
 fetchDetailedWeather(selectedCity);
 
-// ===== 2. Manual Editable Schedule =====
+// ===== 2. Manual Editable Schedule (Quick Time Chips + Voice Add + 5s Undo) =====
+let lastScheduleBackup = null;
+let undoTimerId = null;
+
+function showScheduleUndo(msg, backupSnapshot) {
+  lastScheduleBackup = backupSnapshot;
+  const bar = document.getElementById('sched-undo-bar');
+  const msgEl = document.getElementById('sched-undo-msg');
+  if (!bar || !msgEl) return;
+  msgEl.textContent = msg;
+  bar.classList.remove('hidden');
+  if (undoTimerId) clearTimeout(undoTimerId);
+  undoTimerId = setTimeout(() => {
+    bar.classList.add('hidden');
+    lastScheduleBackup = null;
+  }, 6000);
+}
+
 function getScheduleSummaryForAI() {
   if (!scheduleItems.length) return '今天目前尚未新增任何行程';
   return scheduleItems
@@ -667,19 +743,21 @@ function renderSchedule() {
   els.scheduleList.innerHTML = '';
 
   if (scheduleItems.length === 0) {
-    els.scheduleList.innerHTML = '<li class="muted" style="padding:12px 6px;text-align:center;">尚未新增行程，請在上方輸入時間與內容！</li>';
+    els.scheduleList.innerHTML = '<li class="muted" style="padding:12px 6px;text-align:center;">尚未新增行程，可點選快速時間或按「🎙️ 語音記」！</li>';
   } else {
     for (const item of scheduleItems) {
       const li = document.createElement('li');
       li.className = `schedule-item ${item.done ? 'done' : ''}`;
       li.innerHTML = `
         <div class="schedule-item-left">
-          <input type="checkbox" class="schedule-check" data-toggle-sched="${item.id}" ${item.done ? 'checked' : ''} />
+          <input type="checkbox" class="schedule-check" data-toggle-sched="${item.id}" aria-label="標記行程完成" ${item.done ? 'checked' : ''} />
           <span class="schedule-time">${escapeHtml(item.time)}</span>
           <span class="schedule-tag">${escapeHtml(item.tag || '個人')}</span>
           <span class="schedule-text" title="${escapeHtml(item.text)}">${escapeHtml(item.text)}</span>
         </div>
-        <button class="sched-del-btn" data-del-sched="${item.id}" title="刪除此行程">✕</button>
+        <button class="sched-del-btn" data-del-sched="${item.id}" aria-label="刪除行程：${escapeHtml(item.text)}" title="刪除此行程">
+          <svg class="svg-icon"><use href="#ico-trash"/></svg>
+        </button>
       `;
       els.scheduleList.appendChild(li);
     }
@@ -688,6 +766,29 @@ function renderSchedule() {
   const pending = scheduleItems.filter((s) => !s.done).length;
   els.scheduleCount.textContent = `共 ${scheduleItems.length} 項（尚餘 ${pending} 項未完成）`;
 }
+
+document.getElementById('sched-time-chips').addEventListener('click', (e) => {
+  const chip = e.target.closest('.time-chip');
+  if (!chip) return;
+  document.getElementById('sched-time-input').value = chip.dataset.time;
+  document.querySelectorAll('#sched-time-chips .time-chip').forEach((c) => c.classList.toggle('active', c === chip));
+});
+
+document.getElementById('btn-sched-voice-add').addEventListener('click', () => {
+  openWindow('win-voice');
+  showAIToast('🎙️ 請直接說：「幫我記一下晚上七點吃飯」或「新增下午三點開會」');
+  voiceAI.toggleListening();
+});
+
+document.getElementById('btn-sched-undo').addEventListener('click', () => {
+  if (!lastScheduleBackup) return;
+  scheduleItems = lastScheduleBackup;
+  lastScheduleBackup = null;
+  saveScheduleItems(scheduleItems);
+  renderSchedule();
+  document.getElementById('sched-undo-bar').classList.add('hidden');
+  showAIToast('↩️ 已復原剛剛刪除的行程！');
+});
 
 document.getElementById('schedule-add-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -724,15 +825,22 @@ els.scheduleList.addEventListener('change', (e) => {
 els.scheduleList.addEventListener('click', (e) => {
   const del = e.target.closest('button[data-del-sched]');
   if (!del) return;
+  const target = scheduleItems.find((s) => s.id === del.dataset.delSched);
+  const backup = JSON.parse(JSON.stringify(scheduleItems));
   scheduleItems = scheduleItems.filter((s) => s.id !== del.dataset.delSched);
   saveScheduleItems(scheduleItems);
   renderSchedule();
+  if (target) showScheduleUndo(`已刪除「${target.time} ${target.text}」`, backup);
 });
 
 document.getElementById('btn-clear-done-sched').addEventListener('click', () => {
+  const doneCount = scheduleItems.filter((s) => s.done).length;
+  if (doneCount === 0) return;
+  const backup = JSON.parse(JSON.stringify(scheduleItems));
   scheduleItems = scheduleItems.filter((s) => !s.done);
   saveScheduleItems(scheduleItems);
   renderSchedule();
+  showScheduleUndo(`已清除 ${doneCount} 筆已完成行程`, backup);
 });
 
 renderSchedule();
@@ -745,19 +853,41 @@ const vision = new VisionAREngine({
     const t = tracker ? ` ・ ${tracker}` : '';
     els.visionMetrics.textContent = `光照 ${brightness}% ・ ${complexion}${t}`;
   },
-  onProfileRecognized: (profile, confidence, isManual) => {
+  onProfileRecognized: (profile, confidence, isManual, status = 'active') => {
+    const dot = document.getElementById('face-status-dot');
+    if (dot) dot.classList.remove('dot-warn', 'dot-err');
+
+    if (status === 'no-camera') {
+      els.recognizedUser.textContent = '模擬鏡面（未接鏡頭）';
+      dot?.classList.add('dot-warn');
+      renderFaceProfiles();
+      return;
+    }
+    if (status === 'loading') {
+      els.recognizedUser.textContent = '臉部辨識載入中...';
+      dot?.classList.add('dot-warn');
+      return;
+    }
+    if (status === 'error') {
+      els.recognizedUser.textContent = '臉部辨識離線（點此管理）';
+      dot?.classList.add('dot-err');
+      return;
+    }
+    if (status === 'unregistered' || !profile) {
+      els.recognizedUser.textContent = '尚未建檔（點擊註冊臉部）';
+      dot?.classList.add('dot-warn');
+      renderFaceProfiles();
+      return;
+    }
+
     const isStranger = profile.id === 'stranger';
     const pctText = confidence ? ` ${confidence}%` : '';
-    const manualTag = isManual ? '・手動鎖定' : '';
+    const manualTag = isManual ? '・手動' : '';
     els.recognizedUser.textContent = isStranger
       ? '⚠️ 未知訪客 (未註冊)'
       : `已辨識：${profile.name} (${profile.role})${pctText}${manualTag}`;
 
-    const dot = document.getElementById('face-status-dot');
-    if (dot) {
-      dot.style.background = isStranger ? '#fb7185' : '#34d399';
-      dot.style.boxShadow = isStranger ? '0 0 8px #fb7185' : '0 0 8px #34d399';
-    }
+    if (isStranger) dot?.classList.add('dot-err');
     document.getElementById('btn-resume-auto-face')?.classList.toggle('hidden', !vision.manualProfileLock);
     renderFaceProfiles();
   },
@@ -826,6 +956,17 @@ function startVoiceCountdown(seconds, label) {
 const micBtn = document.getElementById('btn-voice-mic');
 const micLabel = document.getElementById('mic-label');
 
+function appendChatMessage(role, text) {
+  const history = document.getElementById('ai-chat-history');
+  if (!history || !text) return;
+  const div = document.createElement('div');
+  div.className = `chat-msg ${role}`;
+  div.textContent = text;
+  history.appendChild(div);
+  while (history.children.length > 24) history.removeChild(history.firstChild);
+  history.scrollTop = history.scrollHeight;
+}
+
 const voiceAI = new VoiceAIEngine({
   onListeningChange: (listening, err) => {
     micBtn.classList.toggle('listening', listening);
@@ -839,7 +980,9 @@ const voiceAI = new VoiceAIEngine({
     submitAICommand(text);
   },
   onReply: (reply, actions, warning) => {
-    showAIToast(warning ? `${reply}（${warning}）` : reply);
+    const full = warning ? `${reply}（${warning}）` : reply;
+    showAIToast(full);
+    appendChatMessage('ai', full);
     executeMirrorActions(actions);
   },
 });
@@ -848,6 +991,7 @@ voiceAI.ttsRate = config.ttsRate;
 async function submitAICommand(prompt) {
   const clean = (prompt || '').trim();
   if (!clean) return;
+  appendChatMessage('user', clean);
   showAIToast(`✨ 思考中：「${clean}」...`);
   await voiceAI.askAI({
     prompt: clean,
@@ -881,7 +1025,7 @@ async function executeMirrorActions(actions = []) {
       if (act.command === 'pause') mediaPlayer.pause();
       if (act.command === 'next') mediaPlayer.next();
       if (act.command === 'prev') mediaPlayer.prev();
-      if (act.showWindow) openWindow('win-media');
+      if (act.showWindow) openWindow('win-media', { avoidVoice: true });
       syncMediaDockIndicator();
     } else if (act.type === 'media_volume') {
       const pct = mediaPlayer.adjustVolume(act.delta || 0);
@@ -1021,12 +1165,33 @@ async function updateIoT(payload) {
   applyIoTUpdateLocally(payload);
 }
 
+function renderIoTScenes() {
+  const meta = MODE_IOT_META[config.hubMode] || MODE_IOT_META['e-family'];
+  const container = document.getElementById('iot-scenes');
+  if (!container) return;
+  container.innerHTML = '<span class="muted">一鍵情境：</span>';
+  for (const sc of meta.scenes) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scene-btn';
+    btn.dataset.scene = sc.id;
+    btn.textContent = sc.label;
+    btn.addEventListener('click', () => {
+      updateIoT({ scene: sc.id });
+      showAIToast(`已一鍵啟動「${sc.label}模式」。`);
+    });
+    container.appendChild(btn);
+  }
+}
+
 function renderIoT() {
   els.iotGrid.innerHTML = '';
+  const meta = MODE_IOT_META[config.hubMode] || MODE_IOT_META['e-family'];
   let totalWatts = 0;
 
   for (const dev of Object.values(iotState)) {
     if (dev.on) totalWatts += dev.watts || 0;
+    const display = meta.devices[dev.id] || { name: dev.name, icon: dev.icon };
     const card = document.createElement('div');
     card.className = `iot-card ${dev.on ? 'on' : ''}`;
     const statusText = dev.type === 'lock'
@@ -1037,25 +1202,30 @@ function renderIoT() {
 
     card.innerHTML = `
       <div class="iot-card-top">
-        <span>${dev.icon}</span>
-        <span class="iot-state-dot"></span>
+        <span aria-hidden="true">${display.icon}</span>
+        <button type="button" class="iot-switch ${dev.on ? 'on' : ''}" data-toggle-iot="${dev.id}" role="switch" aria-checked="${dev.on}" aria-label="切換${display.name}開關"></button>
       </div>
-      <div class="iot-name">${dev.name}</div>
+      <div class="iot-name">${escapeHtml(display.name)}</div>
       <div class="iot-sub">
         <span>${statusText}</span>
-        ${dev.type === 'climate' ? `<span class="temp-mini"><button data-delta="-1">-</button><button data-delta="1">+</button></span>` : `<span>${dev.on ? `${dev.watts}W` : '0W'}</span>`}
+        ${dev.type === 'climate'
+          ? `<span class="temp-mini"><button type="button" data-delta="-1" aria-label="調低溫度">-</button><button type="button" data-delta="1" aria-label="調高溫度">+</button></span>`
+          : `<span>${dev.on ? `${dev.watts}W` : '0W'}</span>`}
       </div>
     `;
 
-    card.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-delta]');
-      if (btn) {
+    // Dedicated switch prevents accidental power-off when tapping AC -/+ buttons
+    card.querySelector('[data-toggle-iot]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      updateIoT({ deviceId: dev.id, on: !dev.on });
+    });
+
+    card.querySelectorAll('button[data-delta]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const delta = parseInt(btn.dataset.delta, 10);
         updateIoT({ deviceId: dev.id, on: true, temp: (dev.temp || 24) + delta });
-        return;
-      }
-      updateIoT({ deviceId: dev.id, on: !dev.on });
+      });
     });
 
     els.iotGrid.appendChild(card);
@@ -1066,10 +1236,21 @@ function renderIoT() {
 // ===== 8. Config, Gemini Status & Hub Mode =====
 function applyConfigToUI() {
   const isCompany = config.hubMode === 'e-company';
+  const meta = MODE_IOT_META[config.hubMode] || MODE_IOT_META['e-family'];
   document.body.classList.toggle('mode-ecompany', isCompany);
   document.body.classList.toggle('mode-efamily', !isCompany);
   els.hubModePill.textContent = isCompany ? 'e-Company' : 'e-Family';
-  els.iotTitle.textContent = isCompany ? '🏢 智慧辦公 IoT 中控' : '🔌 智慧家電 IoT 中控';
+  els.iotTitle.textContent = meta.title;
+
+  const hubBtn = document.getElementById('btn-toggle-hub');
+  if (hubBtn) {
+    hubBtn.textContent = isCompany ? '🏢' : '🏠';
+    hubBtn.title = isCompany ? '目前：智慧企業模式（點擊切換家庭模式）' : '目前：智慧家庭模式（點擊切換企業模式）';
+    hubBtn.setAttribute('aria-label', hubBtn.title);
+  }
+
+  renderIoTScenes();
+  if (iotState && Object.keys(iotState).length > 0) renderIoT();
 
   const hasKey = Boolean((config.aiKey && config.aiKey.trim()) || (config.aiProvider === 'gemini' && hasServerGeminiKey));
   const providerLabels = {
@@ -1084,9 +1265,9 @@ function applyConfigToUI() {
   const voiceStatusBtn = document.getElementById('btn-voice-gemini-status');
   if (voiceStatusBtn) {
     voiceStatusBtn.textContent = config.aiProvider === 'local'
-      ? '✨ 內建智慧 AI（免金鑰）'
+      ? '✨ 內建 AI'
       : hasKey
-        ? `✅ 已連 ${config.geminiModel}`
+        ? '✅ 雲端 AI'
         : '⚙️ AI 設定';
   }
   const keyInput = document.getElementById('cfg-ai-key');
@@ -1208,6 +1389,9 @@ function showEnrollFeedback(msg, isError = false) {
   el.classList.remove('hidden');
 }
 
+let pendingDeleteProfileId = null;
+let pendingDeleteResetTimer = null;
+
 function renderFaceProfiles() {
   const list = document.getElementById('face-profiles-list');
   if (!list) return;
@@ -1216,7 +1400,7 @@ function renderFaceProfiles() {
   document.getElementById('btn-resume-auto-face')?.classList.toggle('hidden', !vision.manualProfileLock);
 
   for (const p of vision.profiles) {
-    const isActive = vision.activeProfile?.id === p.id;
+    const isActive = vision.activeProfile?.id === p.id && (vision.manualProfileLock || vision.hasEnrolledDescriptors());
     const sampleCount = Array.isArray(p.descriptors) ? p.descriptors.length : 0;
     const liveScore = vision.lastMatchScores?.[p.id];
     const scoreText = liveScore
@@ -1224,6 +1408,9 @@ function renderFaceProfiles() {
       : sampleCount > 0
         ? `已建 ${sampleCount} 組 128維特徵`
         : '尚未建檔（請拍照或上傳照片）';
+
+    const isConfirming = pendingDeleteProfileId === p.id;
+    const canDelete = !(isActive && p.role === '管理員' && vision.profiles.length === 1);
 
     const card = document.createElement('div');
     card.className = `profile-card ${isActive ? 'active' : ''}`;
@@ -1241,7 +1428,9 @@ function renderFaceProfiles() {
       </div>
       <div style="display:flex;gap:6px">
         <button class="mini-btn" data-select="${p.id}" style="flex:1">${isActive ? '✓ 使用中' : '手動切換'}</button>
-        <button class="mini-btn" data-delete="${p.id}">刪除</button>
+        ${canDelete
+          ? `<button class="mini-btn ${isConfirming ? 'confirm-danger' : ''}" data-delete="${p.id}" aria-label="刪除成員 ${escapeHtml(p.name)}">${isConfirming ? '確認刪除？' : '刪除'}</button>`
+          : `<button class="mini-btn" disabled title="預設唯一管理員無法刪除">保護中</button>`}
       </div>
     `;
     list.appendChild(card);
@@ -1251,6 +1440,7 @@ function renderFaceProfiles() {
 document.getElementById('face-profiles-list').addEventListener('click', (e) => {
   const sel = e.target.closest('button[data-select]');
   if (sel) {
+    pendingDeleteProfileId = null;
     vision.selectProfileById(sel.dataset.select);
     showAIToast(`已手動切換為「${vision.activeProfile.name}」（如需恢復即時 AI 比對，請按「恢復自動辨識」）。`);
     voiceAI.speak(`歡迎回來，${vision.activeProfile.name}`);
@@ -1259,8 +1449,22 @@ document.getElementById('face-profiles-list').addEventListener('click', (e) => {
   }
   const del = e.target.closest('button[data-delete]');
   if (del) {
-    vision.deleteProfileById(del.dataset.delete);
+    const id = del.dataset.delete;
+    // Two-step confirmation prevents accidental one-tap deletion (especially active admin)
+    if (pendingDeleteProfileId !== id) {
+      pendingDeleteProfileId = id;
+      renderFaceProfiles();
+      if (pendingDeleteResetTimer) clearTimeout(pendingDeleteResetTimer);
+      pendingDeleteResetTimer = setTimeout(() => {
+        pendingDeleteProfileId = null;
+        renderFaceProfiles();
+      }, 3500);
+      return;
+    }
+    pendingDeleteProfileId = null;
+    vision.deleteProfileById(id);
     renderFaceProfiles();
+    showEnrollFeedback('已安全刪除該成員檔案。');
   }
 });
 
@@ -1334,13 +1538,18 @@ document.getElementById('studio-presets').addEventListener('click', (e) => {
 document.getElementById('btn-studio-generate').addEventListener('click', async () => {
   const engine = document.getElementById('studio-engine').value;
   const prompt = document.getElementById('studio-prompt').value;
-  await studio.generate({
+  const dlBtn = document.getElementById('btn-studio-download');
+  const result = await studio.generate({
     engine,
     style: selectedStudioStyle,
     prompt,
     sdUrl: config.sdUrl,
     apiKey: config.aiKey,
   });
+  if (result && dlBtn) {
+    dlBtn.disabled = false;
+    dlBtn.textContent = '💾 下載成品圖';
+  }
 });
 
 document.getElementById('btn-studio-download').addEventListener('click', () => {
@@ -1382,14 +1591,6 @@ document.getElementById('btn-fullscreen').addEventListener('click', () => {
   }
 });
 
-document.querySelectorAll('.scene-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    updateIoT({ scene: btn.dataset.scene });
-    const labels = { home: '回家模式', away: '出門模式', focus: '專注工作模式', sleep: '睡眠模式' };
-    showAIToast(`已一鍵啟動「${labels[btn.dataset.scene]}」。`);
-  });
-});
-
 micBtn.addEventListener('click', () => voiceAI.toggleListening());
 
 document.getElementById('ai-chat-form').addEventListener('submit', (e) => {
@@ -1408,7 +1609,10 @@ document.querySelectorAll('#win-voice .prompt-pill').forEach((btn) => {
 document.getElementById('btn-tts-toggle').addEventListener('click', (e) => {
   voiceAI.ttsEnabled = !voiceAI.ttsEnabled;
   e.currentTarget.classList.toggle('active', voiceAI.ttsEnabled);
-  e.currentTarget.textContent = voiceAI.ttsEnabled ? '🔊' : '🔇';
+  e.currentTarget.setAttribute('aria-pressed', String(voiceAI.ttsEnabled));
+  e.currentTarget.innerHTML = voiceAI.ttsEnabled
+    ? '<svg class="svg-icon"><use href="#ico-vol-on"/></svg>'
+    : '<svg class="svg-icon"><use href="#ico-vol-off"/></svg>';
 });
 
 document.getElementById('btn-media-play').addEventListener('click', () => {
@@ -1500,28 +1704,59 @@ function formatNewsTime(pubDateStr) {
   return dt.toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+let selectedNewsItem = null;
+
+function openInMirrorNewsReader(item, cardEl) {
+  selectedNewsItem = item;
+  document.querySelectorAll('#news-list .news-card').forEach((c) => c.classList.toggle('selected', c === cardEl));
+  const card = document.getElementById('news-reader-card');
+  if (!card) return;
+  document.getElementById('nr-source').textContent = item.source || '即時新聞';
+  document.getElementById('nr-time').textContent = formatNewsTime(item.pubDate);
+  document.getElementById('nr-title').textContent = item.title;
+  const cleanSummary = (item.summary && item.summary !== item.title)
+    ? item.summary.slice(0, 180)
+    : `來自 ${item.source || '即時新聞'} 的焦點報導。您可以直接點擊下方「語音朗讀」用聽的，或點擊「前往原網站」瀏覽完整報導。`;
+  document.getElementById('nr-summary').textContent = cleanSummary;
+  document.getElementById('btn-news-open-ext').href = item.link;
+  card.classList.remove('hidden');
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+document.getElementById('btn-close-news-reader').addEventListener('click', () => {
+  document.getElementById('news-reader-card').classList.add('hidden');
+  document.querySelectorAll('#news-list .news-card').forEach((c) => c.classList.remove('selected'));
+});
+
+document.getElementById('btn-news-speak').addEventListener('click', () => {
+  if (!selectedNewsItem) return;
+  const text = `${selectedNewsItem.source || '即時新聞'}報導：${selectedNewsItem.title}`;
+  voiceAI.speak(text);
+  showAIToast(`🔊 正在為您朗讀新聞：${selectedNewsItem.title}`);
+});
+
 function renderNewsItems(items, statusNote) {
   const listEl = document.getElementById('news-list');
   const hintEl = document.getElementById('news-status-hint');
   if (!listEl) return;
   if (hintEl && statusNote) hintEl.textContent = statusNote;
+  document.getElementById('news-reader-card')?.classList.add('hidden');
 
   listEl.innerHTML = '';
   for (const item of items) {
-    const a = document.createElement('a');
-    a.className = 'news-card';
-    a.href = item.link;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.innerHTML = `
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'news-card';
+    btn.innerHTML = `
       <div class="news-card-title">${escapeHtml(item.title)}</div>
       <div class="news-card-meta">
         <span class="news-source-tag">${escapeHtml(item.source || '即時新聞')}</span>
         <span>${escapeHtml(formatNewsTime(item.pubDate))}</span>
-        <span class="news-jump-hint">前往閱讀 ↗</span>
+        <span class="news-jump-hint">展開摘要 / 朗讀</span>
       </div>
     `;
-    listEl.appendChild(a);
+    btn.addEventListener('click', () => openInMirrorNewsReader(item, btn));
+    listEl.appendChild(btn);
   }
 }
 
@@ -1535,6 +1770,7 @@ function parseBrowserXmlRss(xmlText, limit = 12) {
     const link = (node.querySelector('link')?.textContent || '').trim();
     const pubDate = (node.querySelector('pubDate')?.textContent || '').trim();
     let source = (node.querySelector('source')?.textContent || '').trim();
+    const rawDesc = (node.querySelector('description')?.textContent || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (!source && title.includes(' - ')) {
       const idx = title.lastIndexOf(' - ');
       source = title.slice(idx + 3).trim();
@@ -1542,7 +1778,7 @@ function parseBrowserXmlRss(xmlText, limit = 12) {
     } else if (source && title.endsWith(` - ${source}`)) {
       title = title.slice(0, -(` - ${source}`.length)).trim();
     }
-    if (title && link) items.push({ title, link, source: source || '即時新聞', pubDate });
+    if (title && link) items.push({ title, link, source: source || '即時新聞', pubDate, summary: rawDesc });
   }
   return items;
 }

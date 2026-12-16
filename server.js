@@ -485,6 +485,7 @@ function parseRssItems(xmlText, limit = 12) {
     const rawLink = (block.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '';
     const rawDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
     const rawSource = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || '';
+    const rawDesc = (block.match(/<description>([\s\S]*?)<\/description>/) || [])[1] || '';
 
     let title = decodeXmlEntities(rawTitle);
     let source = decodeXmlEntities(rawSource);
@@ -496,9 +497,10 @@ function parseRssItems(xmlText, limit = 12) {
       title = title.slice(0, -(` - ${source}`.length)).trim();
     }
 
+    const summary = decodeXmlEntities(rawDesc).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     const link = decodeXmlEntities(rawLink);
     if (title && link) {
-      items.push({ title, link, source: source || '即時新聞', pubDate: decodeXmlEntities(rawDate) });
+      items.push({ title, link, source: source || '即時新聞', pubDate: decodeXmlEntities(rawDate), summary });
     }
   }
   return items;

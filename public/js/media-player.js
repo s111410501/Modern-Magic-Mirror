@@ -253,7 +253,10 @@ export class MirrorMediaPlayer {
     const track = this.playlist[this.index];
     this.titleEl.textContent = track.title;
     this.subEl.textContent = track.sub;
-    this.playBtn.textContent = this.isPlaying ? '⏸' : '▶';
+    this.playBtn.innerHTML = this.isPlaying
+      ? '<svg class="svg-icon"><use href="#ico-pause"/></svg>'
+      : '<svg class="svg-icon"><use href="#ico-play"/></svg>';
+    this.playBtn.setAttribute('aria-label', this.isPlaying ? '暫停播放' : '開始播放');
   }
 
   animateVisualizer() {

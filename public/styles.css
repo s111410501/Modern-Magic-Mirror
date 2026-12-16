@@ -1,9 +1,9 @@
 :root {
   --bg-mirror: #020408;
-  --glass-bg: rgba(10, 16, 28, 0.72);
-  --glass-bg-soft: rgba(10, 16, 28, 0.42);
-  --glass-border: rgba(130, 210, 255, 0.25);
-  --glass-border-strong: rgba(56, 226, 255, 0.58);
+  --glass-bg: rgba(15, 23, 42, 0.90);
+  --glass-bg-soft: rgba(12, 19, 34, 0.62);
+  --glass-border: rgba(130, 210, 255, 0.28);
+  --glass-border-strong: rgba(56, 226, 255, 0.65);
   --text-main: #f2f7ff;
   --text-muted: #93a8c3;
   --accent-cyan: #38e2ff;
@@ -14,6 +14,72 @@
   --radius-lg: 16px;
   --radius-md: 11px;
   --font-sans: "Segoe UI", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+}
+
+.svg-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.svg-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.svg-lg {
+  width: 17px;
+  height: 17px;
+}
+
+.icon-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+
+.icon-close-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.mini-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 226, 255, 0.45);
+  background: rgba(56, 226, 255, 0.15);
+  color: #e0f7ff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.mini-icon-btn:hover {
+  background: rgba(56, 226, 255, 0.3);
+  color: #fff;
+}
+
+.mini-icon-btn.primary-link {
+  background: linear-gradient(135deg, rgba(56, 226, 255, 0.32), rgba(96, 165, 250, 0.32));
+  border-color: var(--accent-cyan);
 }
 
 * {
@@ -289,6 +355,44 @@ body.pure-mirror-mode .mirror-canvas {
   box-shadow: 0 0 8px var(--accent-green);
 }
 
+.dot-live.dot-warn {
+  background: var(--accent-amber);
+  box-shadow: 0 0 8px var(--accent-amber);
+}
+
+.dot-live.dot-err {
+  background: var(--accent-rose);
+  box-shadow: 0 0 8px var(--accent-rose);
+}
+
+.sim-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fef3c7;
+  font-size: 0.7rem;
+  backdrop-filter: blur(10px);
+}
+
+.sim-retry-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 226, 255, 0.5);
+  background: rgba(56, 226, 255, 0.18);
+  color: #e0f7ff;
+  font-size: 0.67rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sim-retry-btn:hover {
+  background: rgba(56, 226, 255, 0.34);
+}
+
 .ambient-metric-pill {
   font-size: 0.71rem;
   padding: 4px 10px;
@@ -400,12 +504,14 @@ body.pure-mirror-mode .mirror-canvas {
   pointer-events: auto;
   display: flex;
   flex-direction: column;
+  max-width: 94vw;
+  max-height: calc(100vh - 170px);
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-radius: 16px;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   overflow: hidden;
   animation: winPop 0.16s ease-out;
 }
@@ -524,6 +630,8 @@ body.pure-mirror-mode .mirror-canvas {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -902,66 +1010,97 @@ body.pure-mirror-mode .mirror-canvas {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
-  padding: 8px 9px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 11px;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.045);
-  cursor: pointer;
-  transition: all 0.18s ease;
+  background: rgba(255, 255, 255, 0.05);
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 .iot-card.on {
   border-color: rgba(56, 226, 255, 0.55);
-  background: rgba(56, 226, 255, 0.16);
+  background: rgba(56, 226, 255, 0.15);
 }
 
 .iot-card-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 
-.iot-state-dot {
-  width: 7px;
-  height: 7px;
+/* Dedicated Toggle Switch to prevent accidental AC power-off on touch */
+.iot-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(51, 65, 85, 0.85);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.2s, border-color 0.2s;
+  flex-shrink: 0;
+}
+
+.iot-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: #475569;
+  background: #cbd5e1;
+  transition: transform 0.2s ease, background 0.2s ease;
 }
 
-.iot-card.on .iot-state-dot {
-  background: var(--accent-cyan);
+.iot-switch.on {
+  background: rgba(56, 226, 255, 0.45);
+  border-color: var(--accent-cyan);
+}
+
+.iot-switch.on::after {
+  transform: translateX(16px);
+  background: #ffffff;
   box-shadow: 0 0 8px var(--accent-cyan);
 }
 
 .iot-name {
-  font-size: 0.74rem;
-  font-weight: 600;
+  font-size: 0.77rem;
+  font-weight: 700;
 }
 
 .iot-sub {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.68rem;
+  gap: 6px;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
 .temp-mini {
   display: inline-flex;
-  gap: 3px;
+  gap: 5px;
 }
 
 .temp-mini button {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(0, 0, 0, 0.35);
+  width: 28px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 226, 255, 0.42);
+  background: rgba(15, 23, 42, 0.75);
   color: #fff;
-  font-size: 0.7rem;
+  font-size: 0.9rem;
+  font-weight: 700;
   cursor: pointer;
+  transition: background 0.15s;
+}
+
+.temp-mini button:hover {
+  background: rgba(56, 226, 255, 0.28);
 }
 
 /* Voice & AI Chat */
@@ -1845,6 +1984,255 @@ body.mode-ecompany {
   font-size: 0.7rem;
   text-decoration: none;
   transition: all 0.15s;
+}
+
+.btn-primary:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.mini-btn.confirm-danger {
+  border-color: var(--accent-rose);
+  background: rgba(251, 113, 133, 0.35);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* AI Voice Chat History */
+.ai-chat-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 145px;
+  overflow-y: auto;
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: rgba(4, 10, 22, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 226, 255, 0.35) transparent;
+}
+
+.chat-msg {
+  font-size: 0.78rem;
+  line-height: 1.44;
+  padding: 6px 10px;
+  border-radius: 10px;
+  max-width: 92%;
+  word-break: break-word;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  background: rgba(56, 226, 255, 0.22);
+  border: 1px solid rgba(56, 226, 255, 0.36);
+  color: #f0f9ff;
+}
+
+.chat-msg.ai {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+
+/* In-Mirror News Reader Card */
+.news-reader-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(30, 58, 108, 0.45);
+  border: 1px solid rgba(56, 226, 255, 0.48);
+}
+
+.news-reader-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.news-reader-top .icon-close-btn {
+  margin-left: auto;
+}
+
+.nr-title {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #ffffff;
+}
+
+.nr-summary {
+  font-size: 0.77rem;
+  line-height: 1.5;
+  color: #dbeafe;
+}
+
+.nr-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.news-card {
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+
+.news-card.selected {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 226, 255, 0.18);
+}
+
+/* Schedule Quick Time Chips & Undo Bar */
+.quick-time-chips {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.time-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 0.71rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.time-chip:hover,
+.time-chip.active {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 226, 255, 0.22);
+  color: #fff;
+}
+
+.sched-undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fef3c7;
+  font-size: 0.75rem;
+}
+
+.sched-del-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.sched-del-btn:hover {
+  color: #fff;
+  background: rgba(251, 113, 133, 0.35);
+  border-color: var(--accent-rose);
+}
+
+/* ===== RWD Responsive Breakpoints (Laptop / Tablet / Portrait Mirror / Mobile) ===== */
+@media (max-width: 1024px) {
+  .desktop-ambient {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 8px;
+  }
+
+  .ai-toast-bar {
+    max-width: 44vw;
+  }
+
+  .desktop-dock {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .dock-item {
+    min-width: 48px;
+    padding: 5px 6px 7px;
+  }
+
+  .dock-icon {
+    font-size: 1.12rem;
+  }
+
+  .dock-label {
+    font-size: 0.62rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .desktop-ambient {
+    flex-wrap: wrap;
+  }
+
+  .ai-toast-bar {
+    order: 3;
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .studio-layout,
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .iot-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .weather-detail-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .desktop-window {
+    max-height: calc(100vh - 155px);
+  }
+
+  .desktop-dock {
+    bottom: 8px;
+    max-width: 98vw;
+    border-radius: 16px;
+    padding: 5px 7px;
+  }
+
+  .dock-item {
+    min-width: 44px;
+    padding: 4px 5px 6px;
+  }
+
+  .dock-sys-btn {
+    height: 34px;
+    min-width: 34px;
+    font-size: 0.85rem;
+  }
+}
+
+@media (max-height: 760px) {
+  .desktop-window {
+    max-height: calc(100vh - 148px);
+  }
+
+  .ai-chat-history {
+    max-height: 110px;
+  }
 }
 
 .portal-link:hover {
